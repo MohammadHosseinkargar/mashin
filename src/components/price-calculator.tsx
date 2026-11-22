@@ -8,8 +8,12 @@ import { calcPrice } from "@/lib/pricing";
 import { formatToman, parseNum, toFa } from "@/lib/format";
 import { Input } from "./ui";
 import { CountUp } from "./motion";
+import { useLiveRate } from "./live-price";
 
-export function PriceCalculator({ rate, fees }: { rate: number; fees: ImportFee[] }) {
+export function PriceCalculator({ rate: serverRate, fees }: { rate: number; fees: ImportFee[] }) {
+  // نرخ زنده‌ی سراسری (هر ۲۰ ثانیه)؛ مقدار اولیه‌ی سرور فقط پشتیبان است
+  const { rate: liveRate } = useLiveRate();
+  const rate = liveRate > 0 ? liveRate : serverRate;
   const [raw, setRaw] = useState("120000");
   const aed = parseNum(raw);
   const price = useMemo(() => calcPrice(aed, rate, fees), [aed, rate, fees]);

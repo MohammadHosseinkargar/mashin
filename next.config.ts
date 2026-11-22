@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // نشانگر زردِ ابزار توسعه‌ی Next در گوشه‌ی صفحه (فقط حالت dev) نمایش داده نشود
+  devIndicators: false,
   serverExternalPackages: ["pg"],
   turbopack: { root: process.cwd() },
   experimental: { agentUpgrade: "security" },

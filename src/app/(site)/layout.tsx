@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SiteShell } from "@/components/site-shell";
 import { SiteFooter } from "@/components/site-footer";
+import { RateProvider } from "@/components/live-price";
 import { db } from "@/lib/db";
 
 export const metadata: Metadata = {
@@ -9,11 +10,13 @@ export const metadata: Metadata = {
 };
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const s = await db.getSettings();
+  const [s, rate] = await Promise.all([db.getSettings(), db.getRate()]);
   return (
-    <SiteShell title={s.siteTitle} whatsapp={s.whatsappNumber ? { number: s.whatsappNumber, message: s.whatsappMessage } : undefined}>
-      {children}
-      <SiteFooter settings={s} />
-    </SiteShell>
+    <RateProvider initial={{ rate: rate.rate, lastUpdated: rate.lastUpdated }}>
+      <SiteShell title={s.siteTitle} whatsapp={s.whatsappNumber ? { number: s.whatsappNumber, message: s.whatsappMessage } : undefined}>
+        {children}
+        <SiteFooter settings={s} />
+      </SiteShell>
+    </RateProvider>
   );
 }

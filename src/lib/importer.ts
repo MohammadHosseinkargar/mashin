@@ -323,14 +323,10 @@ export async function runSync(options: SyncOptions = {}): Promise<SyncResult> {
     } catch (e) {
       if (e instanceof DubicarsBlockedError) {
         blocked = true;
-        fails += 1;
-        lastError = `${e.message} — صفحه‌ی ${page}؛ تلاش ${fails} پیاپی`;
-        if (fails >= 3) {
-          // اگر یک صفحه پیاپی مسدود شد، از آن رد می‌شویم تا چرخه قفل نشود
-          page += 1;
-          fails = 0;
-          lastError += "؛ صفحه رد شد";
-        }
+        // سقف تلاش را ثبت می‌کنیم اما صفحه را هرگز رد نمی‌کنیم؛ رد کردن آن
+        // باعث می‌شد آگهی‌های همان صفحه در چرخه‌ی کامل برای همیشه جا بمانند.
+        fails = Math.min(fails + 1, 3);
+        lastError = `${e.message} — صفحه‌ی ${page}؛ تلاش ${fails} پیاپی؛ cursor حفظ شد`;
         break;
       }
       throw e;

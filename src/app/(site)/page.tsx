@@ -7,6 +7,9 @@ import { VehicleCard } from "@/components/vehicle-card";
 import { PriceCalculator } from "@/components/price-calculator";
 import { ConsultForm } from "@/components/consult-form";
 
+/** نرخ درهم و آمار باید در هر درخواست تازه خوانده شوند؛ نه اینکه صفحه در build منجمد شود. */
+export const dynamic = "force-dynamic";
+
 const STEPS = [
   { icon: Search, title: "انتخاب خودرو", text: "از کاتالوگ خودروی مدنظرتان را انتخاب کنید یا مشخصاتش را به ما بگویید." },
   { icon: Calculator, title: "استعلام قیمت شفاف", text: "قیمت نهایی را با نرخ روز و تمام هزینه‌ها پیش از هر اقدامی می‌بینید." },
