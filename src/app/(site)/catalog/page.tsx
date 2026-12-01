@@ -66,7 +66,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
-      <Reveal><SectionTitle eyebrow="کاتالوگ" title="خودروهای آماده‌ی واردات" text="خودروی دلخواهتان را پیدا کنید؛ قیمت نهایی با نرخ روز و تمام هزینه‌ها محاسبه شده است." /></Reveal>
+      <Reveal><SectionTitle as="h1" eyebrow="کاتالوگ" title="خودروهای آماده‌ی واردات" text="خودروی دلخواهتان را پیدا کنید؛ قیمت نهایی با نرخ روز و تمام هزینه‌ها محاسبه شده است." /></Reveal>
       <Suspense fallback={<div className="skeleton h-40 rounded-3xl" />}><CatalogFilters brands={brands} total={total} /></Suspense>
 
       <div className="mt-6 overflow-x-clip">

@@ -14,7 +14,7 @@ const LOGO = absoluteUrl("/icon-512.png");
 export function organizationSchema(settings: SiteSettings) {
   const schema: Record<string, unknown> = {
     "@context": "https://schema.org",
-    "@type": "AutoDealer",
+    "@type": ["AutoDealer", "Organization"],
     "@id": `${SITE_URL}/#organization`,
     name: settings.siteTitle || SITE_NAME,
     url: SITE_URL,

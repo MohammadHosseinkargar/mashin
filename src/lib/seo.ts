@@ -2,6 +2,7 @@ import "server-only";
 import type { Metadata } from "next";
 import { db } from "./db";
 import { DEFAULT_OG_IMAGE, SITE_NAME, type PageSeoDefaults } from "./seo-defaults";
+export { SITE_NAME } from "./seo-defaults";
 
 /** آدرس پایه‌ی سایت؛ همه‌ی canonical و Open Graph از همین ساخته می‌شوند */
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://trnm-east.ir").replace(/\/+$/, "");

@@ -158,11 +158,12 @@ export function EmptyState({ icon, title, text, action }: { icon: ReactNode; tit
   );
 }
 
-export function SectionTitle({ eyebrow, title, text, center }: { eyebrow?: string; title: ReactNode; text?: string; center?: boolean }) {
+export function SectionTitle({ eyebrow, title, text, center, as = "h2" }: { eyebrow?: string; title: ReactNode; text?: string; center?: boolean; as?: "h1" | "h2" }) {
+  const Heading = as;
   return (
     <div className={cn("mb-8 space-y-3 sm:mb-10", center && "text-center mx-auto max-w-2xl")}>
       {eyebrow && <span className="inline-block rounded-full border border-gold/25 bg-gold/10 px-3 py-1 text-xs font-semibold text-gold">{eyebrow}</span>}
-      <h2 className="text-2xl font-black leading-tight sm:text-3xl md:text-4xl">{title}</h2>
+      <Heading className="text-2xl font-black leading-tight sm:text-3xl md:text-4xl">{title}</Heading>
       {text && <p className="leading-8 text-muted">{text}</p>}
     </div>
   );

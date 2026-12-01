@@ -4,8 +4,13 @@ import { db } from "@/lib/db";
 import { Reveal } from "@/components/motion";
 import { SectionTitle } from "@/components/ui";
 import { ConsultForm } from "@/components/consult-form";
+import { JsonLd, breadcrumbSchema } from "@/components/structured-data";
+import { pageMetadata } from "@/lib/seo";
+import { managedPageDefaults } from "@/lib/seo-defaults";
 
-export const metadata: Metadata = { title: "تماس با ما", description: "درخواست مشاوره‌ی رایگان برای واردات خودرو از امارات." };
+export async function generateMetadata(): Promise<Metadata> {
+  return pageMetadata("/contact", managedPageDefaults("/contact")!);
+}
 export const dynamic = "force-dynamic";
 
 export default async function ContactPage() {
@@ -19,7 +24,8 @@ export default async function ContactPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 sm:pt-14">
-      <Reveal><SectionTitle eyebrow="تماس با ما" title="بیایید درباره‌ی خودروی بعدی‌تان حرف بزنیم" text="فرم را پر کنید؛ کارشناسان ما در اولین فرصت تماس می‌گیرند." /></Reveal>
+      <JsonLd data={breadcrumbSchema([{ name: "خانه", path: "/" }, { name: "تماس با ما", path: "/contact" }])} />
+      <Reveal><SectionTitle as="h1" eyebrow="تماس با ما" title="بیایید درباره‌ی خودروی بعدی‌تان حرف بزنیم" text="فرم را پر کنید؛ کارشناسان ما در اولین فرصت تماس می‌گیرند." /></Reveal>
       <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
         <Reveal x={30} y={0}><div className="card-surface rounded-3xl p-6 sm:p-8"><ConsultForm /></div></Reveal>
         <Reveal x={-30} y={0} delay={0.1}>

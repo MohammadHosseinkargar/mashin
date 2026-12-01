@@ -10,6 +10,8 @@ import { Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { VehicleGallery } from "@/components/vehicle-gallery";
 import { ConsultForm } from "@/components/consult-form";
 import { VehicleCard } from "@/components/vehicle-card";
+import { JsonLd, breadcrumbSchema, vehicleSchema } from "@/components/structured-data";
+import { pageMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -22,8 +24,17 @@ async function load(id: string) {
 
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
   const v = await load((await params).id);
-  if (!v) return { title: "خودرو پیدا نشد" };
-  return { title: vehicleTitle(v), description: v.description.slice(0, 160) || `${vehicleTitle(v)} — برآورد قیمت واردات از امارات` };
+  if (!v) return { title: "خودرو پیدا نشد", robots: { index: false, follow: false } };
+  const title = `${vehicleTitle(v)} — واردات از امارات`;
+  return pageMetadata(
+    `/catalog/${v.id}`,
+    {
+      title,
+      description: v.description.slice(0, 160) || `${vehicleTitle(v)} — برآورد قیمت نهایی واردات از امارات به ایران با نرخ روز و تمام هزینه‌ها.`,
+      keywords: `${v.brand} ${v.model}، خرید ${v.model} از امارات، قیمت ${v.model}، واردات خودرو`,
+    },
+    { images: v.images.slice(0, 4), ogType: "article" },
+  );
 }
 
 export default async function VehiclePage({ params }: Ctx) {
@@ -55,6 +66,16 @@ export default async function VehiclePage({ params }: Ctx) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 sm:pt-8">
+      <JsonLd
+        data={[
+          vehicleSchema(v, price.totalToman),
+          breadcrumbSchema([
+            { name: "خانه", path: "/" },
+            { name: "کاتالوگ", path: "/catalog" },
+            { name: title, path: `/catalog/${v.id}` },
+          ]),
+        ]}
+      />
       <nav aria-label="مسیر" className="mb-5 flex min-w-0 items-center gap-2 text-sm text-muted sm:mb-6">
         <Link href="/" className="shrink-0 hover:text-ink">خانه</Link><ChevronLeft className="size-4 shrink-0" />
         <Link href="/catalog" className="shrink-0 hover:text-ink">کاتالوگ</Link><ChevronLeft className="size-4 shrink-0" />

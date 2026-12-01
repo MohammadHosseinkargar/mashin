@@ -3,8 +3,13 @@ import { Eye, Gem, Scale, Target } from "lucide-react";
 import { Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { LinkButton, SectionTitle } from "@/components/ui";
 import { Faq } from "@/components/faq";
+import { JsonLd, breadcrumbSchema, faqSchema } from "@/components/structured-data";
+import { pageMetadata } from "@/lib/seo";
+import { managedPageDefaults } from "@/lib/seo-defaults";
 
-export const metadata: Metadata = { title: "درباره ما", description: "با گاراژ و روش شفاف ما در واردات خودرو از امارات آشنا شوید." };
+export async function generateMetadata(): Promise<Metadata> {
+  return pageMetadata("/about", managedPageDefaults("/about")!);
+}
 
 const VALUES = [
   { icon: Eye, title: "شفافیت", text: "همه‌ی هزینه‌ها پیش از خرید روی میز است؛ هیچ هزینه‌ی پنهانی وجود ندارد." },
@@ -22,8 +27,14 @@ const FAQ = [
 export default function AboutPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-8 sm:px-6 sm:pt-14">
+      <JsonLd
+        data={[
+          breadcrumbSchema([{ name: "خانه", path: "/" }, { name: "درباره ما", path: "/about" }]),
+          faqSchema(FAQ),
+        ]}
+      />
       <Reveal>
-        <SectionTitle eyebrow="درباره ما" title={<>واردات خودرو، <span className="gradient-text">بدون ابهام</span></>} text="گاراژ، از چابهار، با یک هدف ساده شکل گرفت: خرید خودرو از امارات باید به اندازه‌ی خرید از یک نمایشگاه معتبر، شفاف و قابل‌اعتماد باشد." />
+        <SectionTitle as="h1" eyebrow="درباره ما" title={<>واردات خودرو، <span className="gradient-text">بدون ابهام</span></>} text="گاراژ، از چابهار، با یک هدف ساده شکل گرفت: خرید خودرو از امارات باید به اندازه‌ی خرید از یک نمایشگاه معتبر، شفاف و قابل‌اعتماد باشد." />
       </Reveal>
       <Reveal delay={0.1}>
         <p className="mb-14 max-w-3xl leading-9 text-muted">ما فرایند انتخاب، بازرسی، خرید، حمل و ترخیص را برای شما مدیریت می‌کنیم و قیمت نهایی را با نرخ روز و تمام هزینه‌ها، از همان ابتدا نشان می‌دهیم تا تصمیم‌گیری برایتان ساده و بی‌دغدغه باشد.</p>
