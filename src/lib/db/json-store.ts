@@ -2,11 +2,14 @@ import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import type {
+  AnalyticsAggregate, AnalyticsBucket, AnalyticsCounts, AnalyticsEvent, AnalyticsRealtime,
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  RequestStatus, SeoIntegrations, SeoPageInput, SeoPageSetting, SiteSettings,
+  TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
   Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
-import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
+import { emptyAggregate, fillDaily } from "../analytics";
+import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
 
 interface DbFile {
@@ -17,6 +20,9 @@ interface DbFile {
   settings: SiteSettings;
   importSettings: ImportSettings;
   trackedVehicles: TrackedVehicle[];
+  analyticsEvents: AnalyticsEvent[];
+  seoPages: SeoPageSetting[];
+  seoIntegrations: SeoIntegrations;
 }
 
 const FILE = path.join(process.cwd(), ".data", "db.json");
@@ -39,13 +45,71 @@ function seed(): DbFile {
     settings: { ...DEFAULT_SETTINGS, updatedAt: t },
     importSettings: { ...DEFAULT_IMPORT_SETTINGS },
     trackedVehicles: [],
+    analyticsEvents: [],
+    seoPages: [],
+    seoIntegrations: { ...DEFAULT_SEO_INTEGRATIONS, updatedAt: t },
   };
 }
 
 /** فایل‌های ساخته‌شده با نسخه‌های قبلی، آرایه‌ی خودروهای قابل استعلام را ندارند. */
 function normalize(db: DbFile): DbFile {
   if (!Array.isArray(db.trackedVehicles)) db.trackedVehicles = [];
+  if (!Array.isArray(db.analyticsEvents)) db.analyticsEvents = [];
+  if (!Array.isArray(db.seoPages)) db.seoPages = [];
+  if (!db.seoIntegrations || typeof db.seoIntegrations !== "object") {
+    db.seoIntegrations = { ...DEFAULT_SEO_INTEGRATIONS, updatedAt: now() };
+  } else {
+    db.seoIntegrations = { ...DEFAULT_SEO_INTEGRATIONS, ...db.seoIntegrations, updatedAt: db.seoIntegrations.updatedAt ?? now() };
+  }
   return db;
+}
+
+/* ---------- تجمیع آمار (برای ذخیره‌ساز فایل) ---------- */
+
+function countsOf(events: AnalyticsEvent[]): AnalyticsCounts {
+  const visitors = new Set<string>();
+  const sessions = new Set<string>();
+  const fresh = new Set<string>();
+  const returning = new Set<string>();
+  for (const e of events) {
+    visitors.add(e.visitorId);
+    sessions.add(e.sessionId);
+    if (e.isNewVisitor) fresh.add(e.visitorId);
+    else returning.add(e.visitorId);
+  }
+  return { visitors: visitors.size, pageViews: events.length, sessions: sessions.size, newUsers: fresh.size, returningUsers: returning.size };
+}
+
+function bucketsOf(events: AnalyticsEvent[], pick: (e: AnalyticsEvent) => string): AnalyticsBucket[] {
+  const map = new Map<string, Set<string>>();
+  for (const e of events) {
+    const key = pick(e);
+    if (!key) continue;
+    const set = map.get(key) ?? new Set<string>();
+    set.add(e.visitorId);
+    map.set(key, set);
+  }
+  return [...map.entries()].map(([key, set]) => ({ key, value: set.size })).sort((a, b) => b.value - a.value);
+}
+
+function pagesOf(events: AnalyticsEvent[]) {
+  const map = new Map<string, { pageViews: number; visitors: Set<string>; titles: Map<string, number> }>();
+  for (const e of events) {
+    const entry = map.get(e.path) ?? { pageViews: 0, visitors: new Set<string>(), titles: new Map<string, number>() };
+    entry.pageViews += 1;
+    entry.visitors.add(e.visitorId);
+    if (e.title) entry.titles.set(e.title, (entry.titles.get(e.title) ?? 0) + 1);
+    map.set(e.path, entry);
+  }
+  return [...map.entries()]
+    .map(([path, entry]) => ({
+      path,
+      title: [...entry.titles.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? path,
+      pageViews: entry.pageViews,
+      visitors: entry.visitors.size,
+    }))
+    .sort((a, b) => b.pageViews - a.pageViews)
+    .slice(0, 50);
 }
 
 async function readRaw(): Promise<DbFile | null> {
@@ -264,4 +328,100 @@ export const jsonStore: Store = {
       pendingRequests: db.requests.filter((r) => r.status === "pending").length,
     };
   },
+
+  /* ---------- آمار بازدید ---------- */
+  recordAnalyticsEvent: (event) =>
+    mutate((db) => {
+      // جلوگیری از ثبت تکراری همان رویداد (مثلاً ارسال دوباره توسط مرورگر)
+      if (db.analyticsEvents.some((e) => e.id === event.id)) return false;
+      db.analyticsEvents.push(event);
+      return true;
+    }),
+
+  async analyticsAggregate({ from, to, previousFrom, previousTo }) {
+    const all = (await read()).analyticsEvents;
+    const inRange = (e: AnalyticsEvent, start: string, end: string) => e.day >= start && e.day <= end;
+    const where = (start: string, end: string) => all.filter((e) => inRange(e, start, end));
+    const real = where(from, to).filter((e) => !e.isBot && !e.isAdmin);
+    const previous = where(previousFrom, previousTo).filter((e) => !e.isBot && !e.isAdmin);
+
+    const perDay = new Map<string, AnalyticsEvent[]>();
+    for (const e of real) {
+      if (!perDay.has(e.day)) perDay.set(e.day, []);
+      perDay.get(e.day)!.push(e);
+    }
+
+    const aggregate: AnalyticsAggregate = {
+      ...emptyAggregate(from, to),
+      totals: countsOf(real),
+      previous: countsOf(previous),
+      daily: fillDaily([...perDay.entries()].map(([date, list]) => ({ date, ...countsOf(list) })), from, to),
+      topPages: pagesOf(real),
+      sources: bucketsOf(real, (e) => e.source),
+      devices: bucketsOf(real, (e) => e.device),
+      browsers: bucketsOf(real, (e) => e.browser),
+      operatingSystems: bucketsOf(real, (e) => e.os),
+      excluded: {
+        bots: where(from, to).filter((e) => e.isBot).length,
+        admins: where(from, to).filter((e) => e.isAdmin).length,
+      },
+    };
+    return aggregate;
+  },
+
+  async analyticsRealtime(): Promise<AnalyticsRealtime> {
+    const cutoff5 = Date.now() - 5 * 60_000;
+    const cutoff30 = Date.now() - 30 * 60_000;
+    const real = (await read()).analyticsEvents.filter((e) => !e.isBot && !e.isAdmin);
+    const last5 = real.filter((e) => Date.parse(e.occurredAt) >= cutoff5);
+    const last30 = real.filter((e) => Date.parse(e.occurredAt) >= cutoff30);
+    const perPath = new Map<string, Set<string>>();
+    for (const e of last5) {
+      const set = perPath.get(e.path) ?? new Set<string>();
+      set.add(e.visitorId);
+      perPath.set(e.path, set);
+    }
+    return {
+      active5: new Set(last5.map((e) => e.visitorId)).size,
+      active30: new Set(last30.map((e) => e.visitorId)).size,
+      pageViews5: last5.length,
+      pageViews30: last30.length,
+      livePages: [...perPath.entries()]
+        .map(([path, set]) => ({ path, viewers: set.size }))
+        .sort((a, b) => b.viewers - a.viewers)
+        .slice(0, 8),
+      updatedAt: now(),
+    };
+  },
+
+  /* ---------- سئو ---------- */
+  async listSeoPages() {
+    return [...(await read()).seoPages].sort((a, b) => a.path.localeCompare(b.path));
+  },
+  async getSeoPage(path) {
+    return (await read()).seoPages.find((p) => p.path === path) ?? null;
+  },
+  saveSeoPage: (input: SeoPageInput) =>
+    mutate((db) => {
+      const page: SeoPageSetting = { ...input, updatedAt: now() };
+      const i = db.seoPages.findIndex((p) => p.path === input.path);
+      if (i >= 0) db.seoPages[i] = page;
+      else db.seoPages.push(page);
+      return page;
+    }),
+  deleteSeoPage: (path) =>
+    mutate((db) => {
+      const before = db.seoPages.length;
+      db.seoPages = db.seoPages.filter((p) => p.path !== path);
+      return db.seoPages.length < before;
+    }),
+
+  async getSeoIntegrations() {
+    return { ...DEFAULT_SEO_INTEGRATIONS, ...(await read()).seoIntegrations };
+  },
+  saveSeoIntegrations: (patch) =>
+    mutate((db) => {
+      db.seoIntegrations = { ...DEFAULT_SEO_INTEGRATIONS, ...db.seoIntegrations, ...patch, updatedAt: now() };
+      return db.seoIntegrations;
+    }),
 };

@@ -158,3 +158,115 @@ export interface PublicTrackedVehicle {
   chassisSuffix: string;
   status: TrackStatus;
 }
+
+/* ---------- آمار بازدید سایت ---------- */
+export type AnalyticsDevice = "mobile" | "desktop" | "tablet";
+export type AnalyticsSource = "organic" | "direct" | "social" | "referral" | "paid" | "other";
+
+/** رویدادی که مرورگر می‌فرستد (بدون داده‌ی شخصی؛ شناسه‌ها تصادفی و بدون IP ذخیره می‌شوند) */
+export interface AnalyticsEventInput {
+  /** شناسه‌ی یکتای رویداد برای جلوگیری از ثبت تکراری */
+  eventId: string;
+  path: string;
+  title: string;
+  referrer: string;
+  /** فقط برای تشخیص کمپین (gclid/utm) استفاده می‌شود و ذخیره نمی‌شود */
+  search?: string;
+  isBot: boolean;
+}
+
+/** رویداد ذخیره‌شده در دیتابیس (دستگاه/مرورگر/سیستم‌عامل سمت سرور از User-Agent استخراج می‌شوند) */
+export interface AnalyticsEvent {
+  id: string;
+  occurredAt: string;
+  /** روز به وقت تهران (YYYY-MM-DD) */
+  day: string;
+  path: string;
+  title: string;
+  source: AnalyticsSource;
+  referrerHost: string;
+  device: AnalyticsDevice;
+  os: string;
+  browser: string;
+  sessionId: string;
+  visitorId: string;
+  isNewVisitor: boolean;
+  isBot: boolean;
+  isAdmin: boolean;
+}
+
+export interface AnalyticsCounts {
+  visitors: number;
+  pageViews: number;
+  sessions: number;
+  newUsers: number;
+  returningUsers: number;
+}
+
+export interface AnalyticsDailyPoint extends AnalyticsCounts {
+  /** YYYY-MM-DD */
+  date: string;
+}
+
+export interface AnalyticsTopPage {
+  path: string;
+  title: string;
+  pageViews: number;
+  visitors: number;
+}
+
+export interface AnalyticsBucket {
+  key: string;
+  value: number;
+}
+
+/** خروجی خام ذخیره‌ساز برای یک بازه؛ درصدها در رابط کاربری محاسبه می‌شوند */
+export interface AnalyticsAggregate {
+  from: string;
+  to: string;
+  totals: AnalyticsCounts;
+  previous: AnalyticsCounts;
+  daily: AnalyticsDailyPoint[];
+  topPages: AnalyticsTopPage[];
+  sources: AnalyticsBucket[];
+  devices: AnalyticsBucket[];
+  browsers: AnalyticsBucket[];
+  operatingSystems: AnalyticsBucket[];
+  excluded: { bots: number; admins: number };
+}
+
+export interface AnalyticsRealtime {
+  active5: number;
+  active30: number;
+  pageViews5: number;
+  pageViews30: number;
+  livePages: { path: string; viewers: number }[];
+  updatedAt: string;
+}
+
+/* ---------- سئو ---------- */
+
+/** تنظیمات سئوی قابل‌مدیریت برای یک مسیر؛ روی متادیتای واقعی همان صفحه اعمال می‌شود */
+export interface SeoPageSetting {
+  /** مسیر کامل مثل / یا /catalog یا /catalog/<id> */
+  path: string;
+  title: string;
+  description: string;
+  keywords: string;
+  ogImage: string;
+  canonical: string;
+  noindex: boolean;
+  updatedAt: string;
+}
+
+/** ورودی ویرایش سئوی صفحه */
+export type SeoPageInput = Omit<SeoPageSetting, "updatedAt">;
+
+/** شناسه‌های غیرمحرمانه‌ی سرویس‌های گوگل (کلیدهای خصوصی فقط در متغیرهای محیطی سرور هستند) */
+export interface SeoIntegrations {
+  gscSiteUrl: string;
+  ga4PropertyId: string;
+  ga4MeasurementId: string;
+  pageSpeedUrl: string;
+  updatedAt: string;
+}

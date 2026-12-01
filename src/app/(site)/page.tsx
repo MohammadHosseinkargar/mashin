@@ -6,9 +6,15 @@ import { HeroScene } from "@/components/hero-scene";
 import { VehicleCard } from "@/components/vehicle-card";
 import { PriceCalculator } from "@/components/price-calculator";
 import { ConsultForm } from "@/components/consult-form";
+import { pageMetadata } from "@/lib/seo";
+import { managedPageDefaults } from "@/lib/seo-defaults";
 
 /** نرخ درهم و آمار باید در هر درخواست تازه خوانده شوند؛ نه اینکه صفحه در build منجمد شود. */
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata() {
+  return pageMetadata("/", managedPageDefaults("/")!);
+}
 
 const STEPS = [
   { icon: Search, title: "انتخاب خودرو", text: "از کاتالوگ خودروی مدنظرتان را انتخاب کنید یا مشخصاتش را به ما بگویید." },

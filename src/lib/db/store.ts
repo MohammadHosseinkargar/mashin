@@ -1,6 +1,7 @@
 import type {
-  ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  AnalyticsAggregate, AnalyticsEvent, AnalyticsRealtime, ConsultationInput, ConsultationRequest,
+  ExchangeRate, ImportFee, ImportFeeInput, ImportSettings, RequestStatus, SeoIntegrations, SeoPageInput,
+  SeoPageSetting, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
   Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 
@@ -51,6 +52,22 @@ export interface Store {
   nextTrackedRow(): Promise<number>;
 
   stats(): Promise<Stats>;
+
+  /* ---------- آمار بازدید ---------- */
+  /** ثبت یک بازدید؛ اگر شناسه‌ی رویداد تکراری باشد false برمی‌گرداند */
+  recordAnalyticsEvent(event: AnalyticsEvent): Promise<boolean>;
+  /** آمار یک بازه به‌همراه بازه‌ی قبلی برای مقایسه (بازدید ربات‌ها و مدیران جدا می‌شود) */
+  analyticsAggregate(range: { from: string; to: string; previousFrom: string; previousTo: string }): Promise<AnalyticsAggregate>;
+  analyticsRealtime(): Promise<AnalyticsRealtime>;
+
+  /* ---------- سئو ---------- */
+  listSeoPages(): Promise<SeoPageSetting[]>;
+  getSeoPage(path: string): Promise<SeoPageSetting | null>;
+  saveSeoPage(input: SeoPageInput): Promise<SeoPageSetting>;
+  deleteSeoPage(path: string): Promise<boolean>;
+
+  getSeoIntegrations(): Promise<SeoIntegrations>;
+  saveSeoIntegrations(patch: Partial<Omit<SeoIntegrations, "updatedAt">>): Promise<SeoIntegrations>;
 }
 
 export function vehicleTitle(v: Pick<Vehicle, "brand" | "model" | "modelYear">): string {
@@ -119,6 +136,13 @@ export const DEFAULT_SETTINGS: Omit<SiteSettings, "updatedAt"> = {
   contactEmail: "",
   contactPhone: "",
   address: "چابهار، استان سیستان و بلوچستان",
+};
+
+export const DEFAULT_SEO_INTEGRATIONS: Omit<SeoIntegrations, "updatedAt"> = {
+  gscSiteUrl: "",
+  ga4PropertyId: "",
+  ga4MeasurementId: "",
+  pageSpeedUrl: "",
 };
 
 export const DEFAULT_IMPORT_SETTINGS: ImportSettings = {

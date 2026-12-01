@@ -1,10 +1,13 @@
 import { Pool } from "pg";
 import type {
+  AnalyticsAggregate, AnalyticsBucket, AnalyticsCounts, AnalyticsEvent, AnalyticsRealtime,
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  RequestStatus, SeoIntegrations, SeoPageInput, SeoPageSetting, SiteSettings,
+  TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
   Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
-import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
+import { emptyAggregate, fillDaily } from "../analytics";
+import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
 
 const SCHEMA = `
@@ -81,6 +84,38 @@ CREATE TABLE IF NOT EXISTS tracked_vehicles (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tracked_chassis ON tracked_vehicles(chassis_suffix);
 CREATE INDEX IF NOT EXISTS idx_tracked_row ON tracked_vehicles(row_number);
+
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id UUID PRIMARY KEY,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  day DATE NOT NULL,
+  path TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  source VARCHAR(20) NOT NULL DEFAULT 'direct',
+  referrer_host VARCHAR(255) NOT NULL DEFAULT '',
+  device VARCHAR(20) NOT NULL DEFAULT 'desktop',
+  os VARCHAR(60) NOT NULL DEFAULT '',
+  browser VARCHAR(60) NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL,
+  visitor_id TEXT NOT NULL,
+  is_new_visitor BOOLEAN NOT NULL DEFAULT false,
+  is_bot BOOLEAN NOT NULL DEFAULT false,
+  is_admin BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_day ON analytics_events(day);
+CREATE INDEX IF NOT EXISTS idx_analytics_visitor ON analytics_events(visitor_id);
+CREATE INDEX IF NOT EXISTS idx_analytics_occurred ON analytics_events(occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS seo_pages (
+  path TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  keywords TEXT NOT NULL DEFAULT '',
+  og_image TEXT NOT NULL DEFAULT '',
+  canonical TEXT NOT NULL DEFAULT '',
+  noindex BOOLEAN NOT NULL DEFAULT false,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 const g = globalThis as unknown as { __pgPool?: Pool; __pgReady?: Promise<void> };
@@ -141,6 +176,10 @@ const toFee = (r: Row): ImportFee => ({
 const toRequest = (r: Row): ConsultationRequest => ({
   id: r.id, name: r.name, phone: r.phone, vehicleId: r.vehicle_id, vehicleTitle: r.vehicle_title,
   message: r.message ?? "", status: r.status, submittedAt: iso(r.submitted_at),
+});
+const toSeoPage = (r: Row): SeoPageSetting => ({
+  path: r.path, title: r.title ?? "", description: r.description ?? "", keywords: r.keywords ?? "",
+  ogImage: r.og_image ?? "", canonical: r.canonical ?? "", noindex: r.noindex === true, updatedAt: iso(r.updated_at),
 });
 const toTracked = (r: Row): TrackedVehicle => ({
   id: r.id, rowNumber: Number(r.row_number), carName: r.car_name, chassisSuffix: r.chassis_suffix,
@@ -207,6 +246,42 @@ async function getKv<T>(key: string, fallback: T): Promise<T> {
 }
 async function setKv<T extends object>(key: string, value: T): Promise<void> {
   await q("INSERT INTO app_kv (key, value, updated_at) VALUES ($1,$2,NOW()) ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()", [key, JSON.stringify(value)]);
+}
+
+/* ---------- تجمیع آمار بازدید ---------- */
+
+async function countsBetween(from: string, to: string): Promise<AnalyticsCounts> {
+  const rows = await q<Row>(
+    `SELECT
+       COUNT(*)::int AS page_views,
+       COUNT(DISTINCT visitor_id)::int AS visitors,
+       COUNT(DISTINCT session_id)::int AS sessions,
+       COUNT(DISTINCT visitor_id) FILTER (WHERE is_new_visitor)::int AS new_users,
+       COUNT(DISTINCT visitor_id) FILTER (WHERE NOT is_new_visitor)::int AS returning_users
+     FROM analytics_events
+     WHERE NOT is_bot AND NOT is_admin AND day BETWEEN $1::date AND $2::date`,
+    [from, to],
+  );
+  const r = rows[0] ?? {};
+  return {
+    pageViews: Number(r.page_views ?? 0),
+    visitors: Number(r.visitors ?? 0),
+    sessions: Number(r.sessions ?? 0),
+    newUsers: Number(r.new_users ?? 0),
+    returningUsers: Number(r.returning_users ?? 0),
+  };
+}
+
+/** ستون‌های مجاز برای تجمیع (هیچ ورودی کاربری داخل SQL نمی‌رود) */
+async function bucketOf(column: "source" | "device" | "browser" | "os", from: string, to: string): Promise<AnalyticsBucket[]> {
+  const rows = await q<Row>(
+    `SELECT ${column} AS key, COUNT(DISTINCT visitor_id)::int AS value
+     FROM analytics_events
+     WHERE NOT is_bot AND NOT is_admin AND day BETWEEN $1::date AND $2::date AND ${column} <> ''
+     GROUP BY 1 ORDER BY value DESC`,
+    [from, to],
+  );
+  return rows.map((r) => ({ key: String(r.key), value: Number(r.value) }));
 }
 
 function fmtSqlNum(n: number | string | undefined): undefined | string {
@@ -413,5 +488,150 @@ export const pgStore: Store = {
       (SELECT COUNT(*)::int FROM consultation_requests WHERE status = 'pending') AS pending`);
     const r = rows[0];
     return { vehicles: r.vehicles, published: r.published, requests: r.requests, pendingRequests: r.pending };
+  },
+
+  /* ---------- آمار بازدید ---------- */
+  async recordAnalyticsEvent(event) {
+    const rows = await q<Row>(
+      `INSERT INTO analytics_events
+         (id,occurred_at,day,path,title,source,referrer_host,device,os,browser,session_id,visitor_id,is_new_visitor,is_bot,is_admin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+      [
+        event.id, event.occurredAt, event.day, event.path, event.title, event.source, event.referrerHost, event.device,
+        event.os, event.browser, event.sessionId, event.visitorId, event.isNewVisitor, event.isBot, event.isAdmin,
+      ],
+    );
+    return rows.length > 0;
+  },
+
+  async analyticsAggregate({ from, to, previousFrom, previousTo }) {
+    const [totals, previous, dailyRows, pageRows, sources, devices, browsers, operatingSystems, excludedRows] = await Promise.all([
+      countsBetween(from, to),
+      countsBetween(previousFrom, previousTo),
+      q<Row>(
+        `SELECT day::text AS date,
+           COUNT(*)::int AS page_views,
+           COUNT(DISTINCT visitor_id)::int AS visitors,
+           COUNT(DISTINCT session_id)::int AS sessions,
+           COUNT(DISTINCT visitor_id) FILTER (WHERE is_new_visitor)::int AS new_users,
+           COUNT(DISTINCT visitor_id) FILTER (WHERE NOT is_new_visitor)::int AS returning_users
+         FROM analytics_events
+         WHERE NOT is_bot AND NOT is_admin AND day BETWEEN $1::date AND $2::date
+         GROUP BY day ORDER BY day`,
+        [from, to],
+      ),
+      q<Row>(
+        `SELECT path, COUNT(*)::int AS page_views, COUNT(DISTINCT visitor_id)::int AS visitors,
+           COALESCE(mode() WITHIN GROUP (ORDER BY NULLIF(title,'')), path) AS title
+         FROM analytics_events
+         WHERE NOT is_bot AND NOT is_admin AND day BETWEEN $1::date AND $2::date
+         GROUP BY path ORDER BY page_views DESC LIMIT 50`,
+        [from, to],
+      ),
+      bucketOf("source", from, to),
+      bucketOf("device", from, to),
+      bucketOf("browser", from, to),
+      bucketOf("os", from, to),
+      q<Row>(
+        `SELECT
+           COUNT(*) FILTER (WHERE is_bot)::int AS bots,
+           COUNT(*) FILTER (WHERE is_admin)::int AS admins
+         FROM analytics_events WHERE day BETWEEN $1::date AND $2::date`,
+        [from, to],
+      ),
+    ]);
+
+    const aggregate: AnalyticsAggregate = {
+      ...emptyAggregate(from, to),
+      totals,
+      previous,
+      daily: fillDaily(
+        dailyRows.map((r) => ({
+          date: String(r.date),
+          pageViews: Number(r.page_views),
+          visitors: Number(r.visitors),
+          sessions: Number(r.sessions),
+          newUsers: Number(r.new_users),
+          returningUsers: Number(r.returning_users),
+        })),
+        from,
+        to,
+      ),
+      topPages: pageRows.map((r) => ({
+        path: String(r.path),
+        title: String(r.title ?? r.path),
+        pageViews: Number(r.page_views),
+        visitors: Number(r.visitors),
+      })),
+      sources,
+      devices,
+      browsers,
+      operatingSystems,
+      excluded: { bots: Number(excludedRows[0]?.bots ?? 0), admins: Number(excludedRows[0]?.admins ?? 0) },
+    };
+    return aggregate;
+  },
+
+  async analyticsRealtime(): Promise<AnalyticsRealtime> {
+    const [rows, live] = await Promise.all([
+      q<Row>(
+        `SELECT
+           (SELECT COUNT(DISTINCT visitor_id)::int FROM analytics_events WHERE NOT is_bot AND NOT is_admin AND occurred_at >= NOW() - INTERVAL '5 minutes') AS active5,
+           (SELECT COUNT(DISTINCT visitor_id)::int FROM analytics_events WHERE NOT is_bot AND NOT is_admin AND occurred_at >= NOW() - INTERVAL '30 minutes') AS active30,
+           (SELECT COUNT(*)::int FROM analytics_events WHERE NOT is_bot AND NOT is_admin AND occurred_at >= NOW() - INTERVAL '5 minutes') AS pv5,
+           (SELECT COUNT(*)::int FROM analytics_events WHERE NOT is_bot AND NOT is_admin AND occurred_at >= NOW() - INTERVAL '30 minutes') AS pv30`,
+      ),
+      q<Row>(
+        `SELECT path, COUNT(DISTINCT visitor_id)::int AS viewers
+         FROM analytics_events
+         WHERE NOT is_bot AND NOT is_admin AND occurred_at >= NOW() - INTERVAL '5 minutes'
+         GROUP BY path ORDER BY viewers DESC LIMIT 8`,
+      ),
+    ]);
+    const r = rows[0] ?? {};
+    return {
+      active5: Number(r.active5 ?? 0),
+      active30: Number(r.active30 ?? 0),
+      pageViews5: Number(r.pv5 ?? 0),
+      pageViews30: Number(r.pv30 ?? 0),
+      livePages: live.map((x) => ({ path: String(x.path), viewers: Number(x.viewers) })),
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  /* ---------- سئو ---------- */
+  async listSeoPages() {
+    const rows = await q<Row>("SELECT * FROM seo_pages ORDER BY path ASC");
+    return rows.map(toSeoPage);
+  },
+  async getSeoPage(path) {
+    const rows = await q<Row>("SELECT * FROM seo_pages WHERE path = $1", [path]);
+    return rows[0] ? toSeoPage(rows[0]) : null;
+  },
+  async saveSeoPage(input: SeoPageInput) {
+    const rows = await q<Row>(
+      `INSERT INTO seo_pages (path,title,description,keywords,og_image,canonical,noindex,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+       ON CONFLICT (path) DO UPDATE SET
+         title = EXCLUDED.title, description = EXCLUDED.description, keywords = EXCLUDED.keywords,
+         og_image = EXCLUDED.og_image, canonical = EXCLUDED.canonical, noindex = EXCLUDED.noindex, updated_at = NOW()
+       RETURNING *`,
+      [input.path, input.title, input.description, input.keywords, input.ogImage, input.canonical, input.noindex],
+    );
+    return toSeoPage(rows[0]);
+  },
+  async deleteSeoPage(path) {
+    return (await q("DELETE FROM seo_pages WHERE path = $1 RETURNING path", [path])).length > 0;
+  },
+
+  async getSeoIntegrations(): Promise<SeoIntegrations> {
+    return getKv("seo_integrations", { ...DEFAULT_SEO_INTEGRATIONS, updatedAt: new Date().toISOString() });
+  },
+  async saveSeoIntegrations(patch) {
+    const merged = { ...(await this.getSeoIntegrations()), ...patch, updatedAt: new Date().toISOString() };
+    await setKv("seo_integrations", merged);
+    return merged;
   },
 };

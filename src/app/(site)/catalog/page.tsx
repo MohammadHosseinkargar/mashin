@@ -8,8 +8,14 @@ import { VehicleCard } from "@/components/vehicle-card";
 import { Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
 import { cn, toFa } from "@/lib/format";
+import { pageMetadata } from "@/lib/seo";
+import { managedPageDefaults } from "@/lib/seo-defaults";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata() {
+  return pageMetadata("/catalog", managedPageDefaults("/catalog")!);
+}
 
 const PAGE_SIZE = 12;
 type SP = Record<string, string | string[] | undefined>;
