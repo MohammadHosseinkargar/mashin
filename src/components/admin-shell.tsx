@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Car, Coins, DollarSign, Download, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, Settings, X } from "lucide-react";
+import { Car, Coins, DollarSign, Download, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
@@ -13,6 +13,7 @@ import { Logo } from "./site-header";
 const NAV = [
   { href: "/admin", label: "داشبورد", icon: LayoutDashboard },
   { href: "/admin/vehicles", label: "خودروها", icon: Car },
+  { href: "/admin/tracked-vehicles", label: "مدیریت خودروها", icon: PackageSearch },
   { href: "/admin/requests", label: "درخواست‌ها", icon: Inbox },
   { href: "/admin/exchange-rate", label: "نرخ ارز", icon: DollarSign },
   { href: "/admin/fees", label: "هزینه‌های واردات", icon: Coins },

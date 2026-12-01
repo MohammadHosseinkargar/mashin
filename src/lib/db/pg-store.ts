@@ -1,7 +1,8 @@
 import { Pool } from "pg";
 import type {
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, Vehicle, VehicleInput, VehicleQuery,
+  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
@@ -66,6 +67,20 @@ CREATE TABLE IF NOT EXISTS app_kv (
   value JSONB NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS tracked_vehicles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  row_number INTEGER NOT NULL,
+  car_name VARCHAR(200) NOT NULL,
+  chassis_suffix VARCHAR(16) NOT NULL,
+  owner_name VARCHAR(200) NOT NULL,
+  owner_phone VARCHAR(30) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'in_transit',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tracked_chassis ON tracked_vehicles(chassis_suffix);
+CREATE INDEX IF NOT EXISTS idx_tracked_row ON tracked_vehicles(row_number);
 `;
 
 const g = globalThis as unknown as { __pgPool?: Pool; __pgReady?: Promise<void> };
@@ -127,6 +142,11 @@ const toRequest = (r: Row): ConsultationRequest => ({
   id: r.id, name: r.name, phone: r.phone, vehicleId: r.vehicle_id, vehicleTitle: r.vehicle_title,
   message: r.message ?? "", status: r.status, submittedAt: iso(r.submitted_at),
 });
+const toTracked = (r: Row): TrackedVehicle => ({
+  id: r.id, rowNumber: Number(r.row_number), carName: r.car_name, chassisSuffix: r.chassis_suffix,
+  ownerName: r.owner_name, ownerPhone: r.owner_phone, status: r.status,
+  createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+});
 
 async function insertVehicle(v: VehicleInput): Promise<Vehicle> {
   const res = await pool().query(
@@ -145,6 +165,10 @@ const VEHICLE_COLUMNS: Record<string, string> = {
 };
 const FEE_COLUMNS: Record<string, string> = {
   name: "name", type: "type", value: "value", currency: "currency", isEnabled: "is_enabled", description: "description",
+};
+const TRACKED_COLUMNS: Record<string, string> = {
+  rowNumber: "row_number", carName: "car_name", chassisSuffix: "chassis_suffix",
+  ownerName: "owner_name", ownerPhone: "owner_phone", status: "status",
 };
 
 function buildUpdate(patch: Record<string, unknown>, columns: Record<string, string>, extra = ""): { set: string; values: unknown[] } | null {
@@ -166,6 +190,16 @@ const SORT_SQL: Record<string, string> = {
   year_desc: "model_year DESC, created_at DESC",
   mileage_asc: "mileage ASC, created_at DESC",
 };
+const TRACKED_SORT: Record<string, string> = {
+  row_asc: "row_number ASC, created_at DESC",
+  row_desc: "row_number DESC, created_at DESC",
+  newest: "created_at DESC",
+  oldest: "created_at ASC",
+};
+
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+/** فرار دادن نویسه‌های ویژه‌ی LIKE تا جستجو دقیقا همان متن کاربر را پیدا کند */
+const likeTerm = (s: string) => `%${s.replace(/[%_\\]/g, "\\$&")}%`;
 
 async function getKv<T>(key: string, fallback: T): Promise<T> {
   const rows = await q<{ value: T }>("SELECT value FROM app_kv WHERE key = $1", [key]);
@@ -316,6 +350,59 @@ export const pgStore: Store = {
     const merged = { ...(await this.getImportSettings()), ...patch };
     await setKv("import_settings", merged);
     return merged;
+  },
+
+  async listTrackedVehicles(query: TrackedVehicleQuery = {}) {
+    const where: string[] = [];
+    const p: unknown[] = [];
+    const add = (sql: string, val: unknown) => { p.push(val); where.push(sql.replace("?", `$${p.length}`)); };
+    if (query.status) add("status = ?", query.status);
+    if (query.chassis?.trim()) { p.push(likeTerm(query.chassis.trim())); where.push(`chassis_suffix LIKE $${p.length}`); }
+    if (query.search?.trim()) {
+      p.push(likeTerm(query.search.trim()));
+      where.push(`(car_name ILIKE $${p.length} OR owner_name ILIKE $${p.length})`);
+    }
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const order = TRACKED_SORT[query.sort ?? "row_asc"] ?? TRACKED_SORT.row_asc;
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 5000);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const [items, count] = await Promise.all([
+      q<Row>(`SELECT * FROM tracked_vehicles ${w} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, p),
+      q<Row>(`SELECT COUNT(*)::int AS n FROM tracked_vehicles ${w}`, p),
+    ]);
+    return { items: items.map(toTracked), total: count[0]?.n ?? 0 };
+  },
+  async getTrackedVehicle(id) {
+    if (!UUID_RE.test(id)) return null;
+    const rows = await q<Row>("SELECT * FROM tracked_vehicles WHERE id = $1", [id]);
+    return rows[0] ? toTracked(rows[0]) : null;
+  },
+  async createTrackedVehicle(input: TrackedVehicleInput) {
+    const rowNumber = input.rowNumber || (await this.nextTrackedRow());
+    const rows = await q<Row>(
+      `INSERT INTO tracked_vehicles (row_number,car_name,chassis_suffix,owner_name,owner_phone,status)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [rowNumber, input.carName, input.chassisSuffix, input.ownerName, input.ownerPhone, input.status],
+    );
+    return toTracked(rows[0]);
+  },
+  async updateTrackedVehicle(id, patch) {
+    if (!UUID_RE.test(id)) return null;
+    const u = buildUpdate(patch as Record<string, unknown>, TRACKED_COLUMNS, ", updated_at = NOW()");
+    if (!u) return this.getTrackedVehicle(id);
+    const rows = await q<Row>(`UPDATE tracked_vehicles SET ${u.set} WHERE id = $${u.values.length + 1} RETURNING *`, [...u.values, id]);
+    return rows[0] ? toTracked(rows[0]) : null;
+  },
+  async deleteTrackedVehicle(id) {
+    if (!UUID_RE.test(id)) return false;
+    return (await q("DELETE FROM tracked_vehicles WHERE id = $1 RETURNING id", [id])).length > 0;
+  },
+  async findTrackedBySuffix(suffix) {
+    return (await q<Row>("SELECT * FROM tracked_vehicles WHERE chassis_suffix = $1 ORDER BY row_number ASC", [suffix.trim()])).map(toTracked);
+  },
+  async nextTrackedRow() {
+    const rows = await q<Row>("SELECT COALESCE(MAX(row_number), 0) + 1 AS n FROM tracked_vehicles");
+    return Number(rows[0]?.n ?? 1);
   },
 
   async stats() {

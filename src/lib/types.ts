@@ -121,3 +121,40 @@ export interface PriceBreakdown {
   feesToman: number;
   totalToman: number;
 }
+
+/* ---------- مدیریت و استعلام خودرو ---------- */
+export type TrackStatus = "in_transit" | "in_warehouse" | "delivered";
+
+export interface TrackedVehicle {
+  id: string;
+  /** شماره‌ی ردیف نمایشی؛ به‌صورت خودکار تعیین و توسط مدیر قابل تغییر است */
+  rowNumber: number;
+  carName: string;
+  /** ۶ رقم آخر شماره شاسی */
+  chassisSuffix: string;
+  ownerName: string;
+  ownerPhone: string;
+  status: TrackStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TrackedVehicleInput = Omit<TrackedVehicle, "id" | "createdAt" | "updatedAt">;
+
+export interface TrackedVehicleQuery {
+  /** جستجو در نام ماشین و نام مالک */
+  search?: string;
+  /** ۶ رقم آخر شاسی */
+  chassis?: string;
+  status?: string;
+  sort?: "row_asc" | "row_desc" | "newest" | "oldest";
+  limit?: number;
+  offset?: number;
+}
+
+/** اطلاعاتی که صفحه‌ی عمومی استعلام مجاز به دیدن آن است (بدون نام مالک و شماره تماس) */
+export interface PublicTrackedVehicle {
+  carName: string;
+  chassisSuffix: string;
+  status: TrackStatus;
+}

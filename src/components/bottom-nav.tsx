@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { Calculator, Car, Home, Info, Phone } from "lucide-react";
+import { Calculator, Car, Home, Info, PackageSearch, Phone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/format";
 import { useActiveNav } from "@/lib/use-active-nav";
@@ -11,6 +11,7 @@ import { useActiveNav } from "@/lib/use-active-nav";
 const TABS = [
   { href: "/", label: "خانه", icon: Home },
   { href: "/catalog", label: "کاتالوگ", icon: Car },
+  { href: "/vehicle-status", label: "استعلام", icon: PackageSearch },
   { href: "/#calculator", label: "محاسبه", icon: Calculator },
   { href: "/about", label: "درباره ما", icon: Info },
   { href: "/contact", label: "تماس", icon: Phone },
@@ -47,7 +48,7 @@ export function BottomNav() {
   return (
     <nav aria-label="منوی پایین" aria-hidden={typing || undefined} className={cn("fixed inset-x-0 bottom-0 z-50 md:hidden transition-transform duration-300", typing && "pointer-events-none translate-y-full")}>
       <div className="border-t border-line bg-surface/92 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_32px_-12px_rgb(0_0_0/.8)] backdrop-blur-xl">
-        <ul className="mx-auto grid h-[var(--nav-h)] max-w-lg grid-cols-5">
+        <ul className="mx-auto grid h-[var(--nav-h)] max-w-lg grid-cols-6">
           {TABS.map((t) => {
             const isActive = active === t.href;
             return (

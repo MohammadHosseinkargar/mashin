@@ -12,6 +12,7 @@ import { LinkButton } from "./ui";
 const LINKS = [
   { href: "/", label: "خانه" },
   { href: "/catalog", label: "کاتالوگ خودرو" },
+  { href: "/vehicle-status", label: "استعلام خودرو" },
   { href: "/#calculator", label: "ماشین‌حساب قیمت" },
   { href: "/about", label: "درباره ما" },
   { href: "/contact", label: "تماس با ما" },

@@ -3,9 +3,10 @@ import path from "path";
 import { randomUUID } from "crypto";
 import type {
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, Vehicle, VehicleInput, VehicleQuery,
+  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
-import { applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
+import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
 
 interface DbFile {
@@ -15,6 +16,7 @@ interface DbFile {
   rate: ExchangeRate;
   settings: SiteSettings;
   importSettings: ImportSettings;
+  trackedVehicles: TrackedVehicle[];
 }
 
 const FILE = path.join(process.cwd(), ".data", "db.json");
@@ -36,7 +38,14 @@ function seed(): DbFile {
     rate: { rate: 17000, source: "مقدار نمونه (دستی)", isManual: true, lastUpdated: t },
     settings: { ...DEFAULT_SETTINGS, updatedAt: t },
     importSettings: { ...DEFAULT_IMPORT_SETTINGS },
+    trackedVehicles: [],
   };
+}
+
+/** فایل‌های ساخته‌شده با نسخه‌های قبلی، آرایه‌ی خودروهای قابل استعلام را ندارند. */
+function normalize(db: DbFile): DbFile {
+  if (!Array.isArray(db.trackedVehicles)) db.trackedVehicles = [];
+  return db;
 }
 
 async function readRaw(): Promise<DbFile | null> {
@@ -66,10 +75,10 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 
 async function read(): Promise<DbFile> {
   const existing = await readRaw();
-  if (existing) return existing;
+  if (existing) return normalize(existing);
   return locked(async () => {
     const again = await readRaw();
-    if (again) return again;
+    if (again) return normalize(again);
     const fresh = seed();
     await write(fresh);
     return fresh;
@@ -78,7 +87,7 @@ async function read(): Promise<DbFile> {
 
 function mutate<T>(fn: (db: DbFile) => T | Promise<T>): Promise<T> {
   return locked(async () => {
-    const db = (await readRaw()) ?? seed();
+    const db = normalize((await readRaw()) ?? seed());
     const result = await fn(db);
     await write(db);
     return result;
@@ -204,6 +213,47 @@ export const jsonStore: Store = {
       db.importSettings = { ...DEFAULT_IMPORT_SETTINGS, ...db.importSettings, ...patch };
       return db.importSettings;
     }),
+
+  async listTrackedVehicles(q: TrackedVehicleQuery = {}) {
+    return applyTrackedQuery((await read()).trackedVehicles, q);
+  },
+  async getTrackedVehicle(id) {
+    return (await read()).trackedVehicles.find((v) => v.id === id) ?? null;
+  },
+  createTrackedVehicle: (input: TrackedVehicleInput) =>
+    mutate((db) => {
+      if (db.trackedVehicles.some((v) => v.chassisSuffix === input.chassisSuffix)) {
+        throw new Error("این ۶ رقم شاسی قبلاً برای خودروی دیگری ثبت شده است.");
+      }
+      const rowNumber = input.rowNumber || db.trackedVehicles.reduce((m, v) => Math.max(m, v.rowNumber), 0) + 1;
+      const v: TrackedVehicle = { ...input, rowNumber, id: randomUUID(), createdAt: now(), updatedAt: now() };
+      db.trackedVehicles.push(v);
+      return v;
+    }),
+  updateTrackedVehicle: (id, patch) =>
+    mutate((db) => {
+      const i = db.trackedVehicles.findIndex((v) => v.id === id);
+      if (i < 0) return null;
+      const next = { ...db.trackedVehicles[i], ...patch, id, updatedAt: now() };
+      if (db.trackedVehicles.some((v) => v.id !== id && v.chassisSuffix === next.chassisSuffix)) {
+        throw new Error("این ۶ رقم شاسی قبلاً برای خودروی دیگری ثبت شده است.");
+      }
+      db.trackedVehicles[i] = next;
+      return next;
+    }),
+  deleteTrackedVehicle: (id) =>
+    mutate((db) => {
+      const before = db.trackedVehicles.length;
+      db.trackedVehicles = db.trackedVehicles.filter((v) => v.id !== id);
+      return db.trackedVehicles.length < before;
+    }),
+  async findTrackedBySuffix(suffix) {
+    const key = suffix.trim();
+    return (await read()).trackedVehicles.filter((v) => v.chassisSuffix === key);
+  },
+  async nextTrackedRow() {
+    return (await read()).trackedVehicles.reduce((m, v) => Math.max(m, v.rowNumber), 0) + 1;
+  },
 
   async stats() {
     const db = await read();

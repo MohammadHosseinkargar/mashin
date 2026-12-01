@@ -34,6 +34,13 @@ export const toFaPlain = (n: number) => faPlain.format(n);
 
 export const formatToman = (n: number) => `${toFa(n)} تومان`;
 export const formatAed = (n: number) => `${toFa(n)} درهم`;
+const faDateNumeric = new Intl.DateTimeFormat("fa-IR", { year: "numeric", month: "2-digit", day: "2-digit" });
+/** تاریخ کوتاه عددی مثل ۱۴۰۵/۰۹/۱۰ (برای جدول و خروجی اکسل) */
+export const formatDateNumeric = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : faDateNumeric.format(d);
+};
 export const formatDate = (iso: string | null | undefined) => {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -57,6 +64,26 @@ export const TRANS_LABEL: Record<string, string> = { automatic: "اتوماتی�
 export const STATUS_LABEL: Record<string, string> = { available: "موجود", order: "سفارشی", unavailable: "ناموجود" };
 export const REQUEST_LABEL: Record<string, string> = { pending: "در انتظار", contacted: "تماس گرفته شد", converted: "تبدیل به خرید" };
 export const FEE_CURRENCY_LABEL: Record<string, string> = { AED: "درهم", Toman: "تومان", Rial: "ریال" };
+
+export const TRACK_STATUS_LABEL: Record<string, string> = { in_transit: "در مسیر", in_warehouse: "در انبار", delivered: "تحویل شده" };
+export const TRACK_STATUS_TONE: Record<string, "sky" | "gold" | "mint"> = { in_transit: "sky", in_warehouse: "gold", delivered: "mint" };
+export const TRACK_STATUS_ORDER = ["in_transit", "in_warehouse", "delivered"] as const;
+
+/** متن و عنوان هر وضعیت در صفحه‌ی عمومی استعلام */
+export const TRACK_STATUS_TEXT: Record<string, { title: string; text: string }> = {
+  in_transit: {
+    title: "خودروی شما در مسیر چابهار است!",
+    text: "خودروی شما از دبی بارگیری شده و از طریق دریا به سمت بندر چابهار در حرکت است. ما در تمام این مسیر همراه خودروی شما هستیم!",
+  },
+  in_warehouse: {
+    title: "خودروی شما به انبار رسیده است!",
+    text: "خودروی شما با موفقیت به مقصد رسیده و در انبار مجموعه قرار گرفته است. حالا می‌توانید با خیال راحت منتظر مراحل بعدی و تحویل خودروی خود باشید.",
+  },
+  delivered: {
+    title: "تبریک! خودروی شما تحویل شد!",
+    text: "بالاخره انتظار به پایان رسید! خودروی شما با موفقیت تحویل داده شده است. از اعتمادتان سپاسگزاریم و امیدواریم از خودروی جدیدتان لذت ببرید.",
+  },
+};
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");

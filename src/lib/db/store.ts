@@ -1,6 +1,7 @@
 import type {
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
-  RequestStatus, SiteSettings, Vehicle, VehicleInput, VehicleQuery,
+  RequestStatus, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
+  Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 
 export interface Stats {
@@ -39,6 +40,16 @@ export interface Store {
   getImportSettings(): Promise<ImportSettings>;
   saveImportSettings(patch: Partial<ImportSettings>): Promise<ImportSettings>;
 
+  listTrackedVehicles(q?: TrackedVehicleQuery): Promise<{ items: TrackedVehicle[]; total: number }>;
+  getTrackedVehicle(id: string): Promise<TrackedVehicle | null>;
+  createTrackedVehicle(input: TrackedVehicleInput): Promise<TrackedVehicle>;
+  updateTrackedVehicle(id: string, patch: Partial<TrackedVehicleInput>): Promise<TrackedVehicle | null>;
+  deleteTrackedVehicle(id: string): Promise<boolean>;
+  /** پیدا کردن خودرو بر اساس ۶ رقم آخر شاسی (برای استعلام عمومی و بررسی تکرار) */
+  findTrackedBySuffix(suffix: string): Promise<TrackedVehicle[]>;
+  /** شماره‌ی ردیف بعدی برای ثبت خودکار */
+  nextTrackedRow(): Promise<number>;
+
   stats(): Promise<Stats>;
 }
 
@@ -74,6 +85,29 @@ export function applyVehicleQuery(all: Vehicle[], q: VehicleQuery = {}): { items
   const total = list.length;
   const offset = q.offset ?? 0;
   const limit = q.limit ?? 100;
+  return { items: list.slice(offset, offset + limit), total };
+}
+
+/** فیلتر، جستجو و مرتب‌سازی مشترک خودروهای قابل استعلام (برای ذخیره‌ساز JSON) */
+export function applyTrackedQuery(all: TrackedVehicle[], q: TrackedVehicleQuery = {}): { items: TrackedVehicle[]; total: number } {
+  const term = q.search?.trim().toLowerCase();
+  const chassis = q.chassis?.trim();
+  let list = all.filter((v) => {
+    if (q.status && v.status !== q.status) return false;
+    if (chassis && !v.chassisSuffix.includes(chassis)) return false;
+    if (term && !`${v.carName} ${v.ownerName}`.toLowerCase().includes(term)) return false;
+    return true;
+  });
+  const sorters: Record<string, (a: TrackedVehicle, b: TrackedVehicle) => number> = {
+    row_asc: (a, b) => a.rowNumber - b.rowNumber || b.createdAt.localeCompare(a.createdAt),
+    row_desc: (a, b) => b.rowNumber - a.rowNumber || b.createdAt.localeCompare(a.createdAt),
+    newest: (a, b) => b.createdAt.localeCompare(a.createdAt),
+    oldest: (a, b) => a.createdAt.localeCompare(b.createdAt),
+  };
+  list = [...list].sort(sorters[q.sort ?? "row_asc"] ?? sorters.row_asc);
+  const total = list.length;
+  const offset = Math.max(q.offset ?? 0, 0);
+  const limit = Math.min(Math.max(q.limit ?? 20, 1), 5000);
   return { items: list.slice(offset, offset + limit), total };
 }
 

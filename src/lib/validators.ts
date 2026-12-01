@@ -5,8 +5,9 @@ import { toEnDigits } from "./format";
 // پیام‌های اختصاصی هر فیلد (که پایین‌تر تعریف شده‌اند) همچنان اولویت دارند.
 z.setErrorMap((issue, ctx) => {
   switch (issue.code) {
-    case "invalid_type":
     case "invalid_enum_value":
+      return { message: "گزینه‌ی انتخاب‌شده معتبر نیست" };
+    case "invalid_type":
     case "invalid_string":
     case "invalid_union":
     case "invalid_arguments":
@@ -77,6 +78,55 @@ export const requestSchema = z.object({
 });
 
 export const requestStatusSchema = z.object({ status: z.enum(["pending", "contacted", "converted"]) });
+
+const rowNumberField = z.preprocess(
+  (v) => {
+    if (v === "" || v === null) return undefined;
+    if (typeof v === "string") {
+      const n = Number(toEnDigits(v).replace(/[,٬\s]/g, ""));
+      return Number.isFinite(n) ? n : v;
+    }
+    return v;
+  },
+  z
+    .number({ invalid_type_error: "ردیف باید عدد باشد" })
+    .int("ردیف باید عدد صحیح باشد")
+    .min(1, "ردیف باید بزرگ‌تر از صفر باشد")
+    .max(999999, "ردیف حداکثر ۶ رقمی است")
+    .optional(),
+);
+
+const chassisSuffixField = z.preprocess(
+  (v) => (typeof v === "string" ? toEnDigits(v).replace(/[\s-]/g, "") : v),
+  z.string({ required_error: "۶ رقم آخر شاسی را وارد کنید" }).regex(/^\d{6}$/, "۶ رقم آخر شاسی باید دقیقاً ۶ رقم باشد"),
+);
+
+const mobileField = z.preprocess(
+  (v) =>
+    typeof v === "string"
+      ? toEnDigits(v)
+          .replace(/[^\d+]/g, "")
+          .replace(/^\+?98/, "0")
+          .replace(/^9(\d{9})$/, "0$1")
+      : v,
+  z.string({ required_error: "شماره تماس را وارد کنید" }).regex(/^09\d{9}$/, "شماره موبایل معتبر نیست (نمونه: 09123456789)"),
+);
+
+export const trackedVehicleSchema = z.object({
+  rowNumber: rowNumberField,
+  carName: z.string().trim().min(2, "نام ماشین را وارد کنید").max(200, "نام ماشین بیش از حد طولانی است"),
+  chassisSuffix: chassisSuffixField,
+  ownerName: z.string().trim().min(2, "نام مالک را وارد کنید").max(200, "نام مالک بیش از حد طولانی است"),
+  ownerPhone: mobileField,
+  status: z.enum(["in_transit", "in_warehouse", "delivered"], { message: "وضعیت انتخاب‌شده معتبر نیست" }),
+});
+
+export const trackedVehiclePatchSchema = trackedVehicleSchema.partial();
+
+export const lookupSuffixSchema = z.preprocess(
+  (v) => (typeof v === "string" ? toEnDigits(v).replace(/[\s-]/g, "") : v),
+  z.string({ required_error: "۶ رقم آخر شاسی را وارد کنید" }).regex(/^\d{6}$/, "۶ رقم آخر شاسی باید دقیقاً ۶ رقم باشد"),
+);
 
 export const settingsSchema = z
   .object({

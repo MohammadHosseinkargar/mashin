@@ -22,6 +22,7 @@ export function useActiveNav(): string | null {
 
   if (pathname === "/") return calcInView ? "/#calculator" : "/";
   if (pathname.startsWith("/catalog")) return "/catalog";
+  if (pathname.startsWith("/vehicle-status")) return "/vehicle-status";
   if (pathname.startsWith("/about")) return "/about";
   if (pathname.startsWith("/contact")) return "/contact";
   return null;
