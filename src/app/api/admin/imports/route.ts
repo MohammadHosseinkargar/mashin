@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { fail, ok, route } from "@/lib/api";
-import { runSync } from "@/lib/importer";
+import { ingestListings, runSync } from "@/lib/importer";
+import { ApifyDubicarsError, fetchApifyDubicars } from "@/lib/apify-dubicars";
+
+export const maxDuration = 300;
 
 export const GET = route(async () => ok(await db.getImportSettings()), { admin: true });
 
@@ -32,6 +35,20 @@ export const POST = route(async (req) => {
       return ok({ result, settings: await db.getImportSettings() });
     } catch (e) {
       await db.saveImportSettings({ lastError: e instanceof Error ? e.message : "خطای ناشناخته" });
+      throw e;
+    }
+  }
+  if (body.action === "apify") {
+    const settings = await db.getImportSettings();
+    if (!settings.enabled) return fail("ابتدا همگام‌سازی را فعال کنید.", 400);
+    try {
+      const apify = await fetchApifyDubicars();
+      const result = await ingestListings(apify.listings, { dryRun: Boolean(body.dryRun) });
+      return ok({ result: { ...result, received: apify.received }, settings: await db.getImportSettings() });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "خطای ناشناخته";
+      await db.saveImportSettings({ lastError: message });
+      if (e instanceof ApifyDubicarsError) return fail(message, 422);
       throw e;
     }
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, DownloadCloud, FlaskConical, RefreshCw } from "lucide-react";
+import { CheckCircle2, CloudDownload, DownloadCloud, FlaskConical, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin-shell";
@@ -11,6 +11,7 @@ import type { ImportSettings } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 
 interface Result {
+  accepted?: number;
   created: number;
   updated: number;
   unchanged: number;
@@ -28,7 +29,7 @@ interface Result {
 
 export default function ImportsPage() {
   const { data, loading, error, setData } = useResource<ImportSettings>("/api/admin/imports");
-  const [busy, setBusy] = useState<"sync" | "dry" | null>(null);
+  const [busy, setBusy] = useState<"sync" | "dry" | "apify" | null>(null);
   const [result, setResult] = useState<Result | null>(null);
 
   async function toggle(enabled: boolean) {
@@ -50,6 +51,15 @@ export default function ImportsPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "همگام‌سازی ناموفق بود."); }
     finally { setBusy(null); }
   }
+  async function apifySync() {
+    setBusy("apify");
+    try {
+      const r = await api<{ result: Result & { received: number }; settings: ImportSettings }>("/api/admin/imports", { method: "POST", json: { action: "apify" } });
+      setResult(r.result); setData(r.settings);
+      toast.success(`${toFa(r.result.accepted ?? r.result.total)} آگهی Apify وارد یا به‌روز شد.`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "دریافت از Apify ناموفق بود."); }
+    finally { setBusy(null); }
+  }
   if (loading) return <div className="grid place-items-center py-24"><Spinner className="size-8" /></div>;
   if (error || !data) return <p className="rounded-xl bg-rose/10 p-4 text-rose">{error ?? "خطا"}</p>;
 
@@ -65,6 +75,7 @@ export default function ImportsPage() {
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => sync(false)} loading={busy === "sync"} disabled={!data.enabled || busy !== null}><DownloadCloud className="size-5" />شروع همگام‌سازی</Button>
             <Button variant="outline" onClick={() => sync(true)} loading={busy === "dry"} disabled={!data.enabled || busy !== null}><FlaskConical className="size-5" />اجرای آزمایشی</Button>
+            <Button variant="outline" onClick={apifySync} loading={busy === "apify"} disabled={!data.enabled || busy !== null}><CloudDownload className="size-5" />دریافت از Apify</Button>
           </div>
           {result && (
             <div className="flex items-start gap-3 rounded-xl bg-mint/10 p-4 text-sm text-mint">
@@ -72,7 +83,7 @@ export default function ImportsPage() {
               <div className="space-y-1">
                 <p>
                   {result.dryRun ? "آزمایشی: " : ""}
-                  {toFa(result.pages)} صفحه ({toFa(result.total)} آگهی): {toFa(result.created)} جدید، {toFa(result.updated)} به‌روزرسانی، {toFa(result.unchanged)} بدون تغییر
+                  {toFa(result.pages ?? 0)} صفحه ({toFa(result.total ?? result.accepted ?? 0)} آگهی): {toFa(result.created)} جدید، {toFa(result.updated)} به‌روزرسانی، {toFa(result.unchanged)} بدون تغییر
                   {result.images ? `، ${toFa(result.images)} تصویر تازه` : ""}.
                 </p>
                 {result.totalPages > 0 && (

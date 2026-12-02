@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "exceljs"],
   turbopack: { root: process.cwd() },
   experimental: { agentUpgrade: "security" },
+  allowedDevOrigins: ['127.0.0.1'],
 };
 
 export default nextConfig;
