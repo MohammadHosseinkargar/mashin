@@ -15,7 +15,8 @@
     "vehicles:health:once": "node src/lib/vehicles-health-check/runner.js --once",
     "vehicles:health": "node src/lib/vehicles-health-check/runner.js",
     "collector": "node scripts/collector.mjs",
-    "collector:once": "node scripts/collector.mjs --once"
+    "collector:once": "node scripts/collector.mjs --once",
+    "listings:free-sync": "node scripts/free-sync-worker.js"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.2.5",

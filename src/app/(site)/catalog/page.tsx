@@ -21,7 +21,7 @@ const PAGE_SIZE = 12;
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 const int = (v: string | string[] | undefined) => { const n = Number(one(v)); return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined; };
-const yearMaxOf = (v: number | undefined) => (v && v >= 2023 ? Math.floor(v) : 9999);
+const yearMaxOf = (v: number | undefined) => (v && v >= 2022 ? Math.floor(v) : 9999);
 
 /** با هزاران صفحه، فقط صفحه‌های نزدیکِ جاری (به‌همراه اول و آخر) نمایش داده می‌شوند. */
 function pageWindow(current: number, total: number): Array<number | "gap"> {
@@ -48,7 +48,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const query: VehicleQuery = {
     publishedOnly: true,
     search: one(sp.search), brand: one(sp.brand), fuelType: one(sp.fuelType), transmission: one(sp.transmission), status: one(sp.status),
-    yearMin: int(sp.yearMin) ?? 2023, yearMax: yearMaxOf(int(sp.yearMax)), priceMin: int(sp.priceMin), priceMax: int(sp.priceMax),
+    yearMin: int(sp.yearMin) ?? 2022, yearMax: yearMaxOf(int(sp.yearMax)), priceMin: int(sp.priceMin), priceMax: int(sp.priceMax),
     sort: (["price_asc", "price_desc", "year_desc", "mileage_asc"].includes(sort ?? "") ? sort : "newest") as VehicleQuery["sort"],
     yearOnly: true,
     limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,

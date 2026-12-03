@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CloudDownload, DownloadCloud, FlaskConical, RefreshCw } from "lucide-react";
+import { CheckCircle2, DownloadCloud, Filter, FlaskConical, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin-shell";
@@ -29,7 +29,7 @@ interface Result {
 
 export default function ImportsPage() {
   const { data, loading, error, setData } = useResource<ImportSettings>("/api/admin/imports");
-  const [busy, setBusy] = useState<"sync" | "dry" | "apify" | null>(null);
+  const [busy, setBusy] = useState<"sync" | "dry" | "reconcile" | null>(null);
   const [result, setResult] = useState<Result | null>(null);
 
   async function toggle(enabled: boolean) {
@@ -51,13 +51,12 @@ export default function ImportsPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "همگام‌سازی ناموفق بود."); }
     finally { setBusy(null); }
   }
-  async function apifySync() {
-    setBusy("apify");
+  async function reconcile() {
+    setBusy("reconcile");
     try {
-      const r = await api<{ result: Result & { received: number }; settings: ImportSettings }>("/api/admin/imports", { method: "POST", json: { action: "apify" } });
-      setResult(r.result); setData(r.settings);
-      toast.success(`${toFa(r.result.accepted ?? r.result.total)} آگهی Apify وارد یا به‌روز شد.`);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "دریافت از Apify ناموفق بود."); }
+      const r = await api<{ hidden: number }>("/api/admin/imports", { method: "POST", json: { action: "reconcile-filter" } });
+      toast.success(`${toFa(r.hidden)} خودروی خارج از فیلتر از کاتالوگ پنهان شد.`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "پاک‌سازی ناموفق بود."); }
     finally { setBusy(null); }
   }
   if (loading) return <div className="grid place-items-center py-24"><Spinner className="size-8" /></div>;
@@ -75,7 +74,7 @@ export default function ImportsPage() {
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => sync(false)} loading={busy === "sync"} disabled={!data.enabled || busy !== null}><DownloadCloud className="size-5" />شروع همگام‌سازی</Button>
             <Button variant="outline" onClick={() => sync(true)} loading={busy === "dry"} disabled={!data.enabled || busy !== null}><FlaskConical className="size-5" />اجرای آزمایشی</Button>
-            <Button variant="outline" onClick={apifySync} loading={busy === "apify"} disabled={!data.enabled || busy !== null}><CloudDownload className="size-5" />دریافت از Apify</Button>
+            <Button variant="outline" onClick={reconcile} loading={busy === "reconcile"} disabled={busy !== null}><Filter className="size-5" />اعمال فیلتر بر داده‌های قبلی</Button>
           </div>
           {result && (
             <div className="flex items-start gap-3 rounded-xl bg-mint/10 p-4 text-sm text-mint">

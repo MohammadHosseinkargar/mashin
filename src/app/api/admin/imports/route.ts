@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { fail, ok, route } from "@/lib/api";
-import { ingestListings, runSync } from "@/lib/importer";
+import { hideIneligibleDubicarsVehicles, ingestListings, runSync } from "@/lib/importer";
 import { ApifyDubicarsError, fetchApifyDubicars } from "@/lib/apify-dubicars";
 
 export const maxDuration = 300;
@@ -17,6 +17,9 @@ export const POST = route(async (req) => {
   };
   if (body.action === "toggle") {
     return ok(await db.saveImportSettings({ enabled: Boolean(body.enabled) }));
+  }
+  if (body.action === "reconcile-filter") {
+    return ok(await hideIneligibleDubicarsVehicles());
   }
   if (body.action === "sync") {
     const settings = await db.getImportSettings();
@@ -39,6 +42,11 @@ export const POST = route(async (req) => {
     }
   }
   if (body.action === "apify") {
+    // این Actor بر اساس تعداد نتیجه هزینه می‌گیرد؛ اجرای پیش‌فرض ۱٬۰۰۰ آگهی برمی‌گرداند.
+    // بنابراین برای جلوگیری از مصرف ناخواسته‌ی اعتبار، تا زمانی که صریحاً فعال نشود قفل است.
+    if (process.env.APIFY_ALLOW_PAID_RUNS?.trim().toLowerCase() !== "true") {
+      return fail("دریافت Apify برای کنترل هزینه غیرفعال است. همگام‌سازی معمول را استفاده کنید.", 403);
+    }
     const settings = await db.getImportSettings();
     if (!settings.enabled) return fail("ابتدا همگام‌سازی را فعال کنید.", 400);
     try {

@@ -13,7 +13,26 @@ export const DEFAULT_SEARCH_URL =
   "https://www.dubicars.com/search?o=&did=&gen=&trg=&c=used&ul=DE&cr=AED&k=&mg=&coo=&yf=&yt=&set=bu&pf=&pt=&emif=&emit=&kf=&kt=&esf=&est=&l=3";
 
 /** حداقل سال خودروی قابل ورود به کاتالوگ */
-export const MIN_MODEL_YEAR = 2023;
+export const MIN_MODEL_YEAR = 2022;
+
+/** فقط برندهایی که برای کاتالوگ واردات انتخاب شده‌اند وارد می‌شوند. */
+export const ALLOWED_DUBICARS_BRANDS = new Set([
+  "alfa romeo", "audi", "avatr", "baic", "bentley", "benz", "bestune", "bmw", "brabus", "byd", "changan", "chery", "citroen", "dongfeng", "ferrari", "fiat", "ford", "foton", "gac", "gac aion", "geely", "genesis", "great wall", "haval", "honda", "hongqi", "hyundai", "im motors", "infiniti", "jac", "jaguar", "jetta", "kia", "land rover", "lexus", "lincoln", "maserati", "mazda", "mercedes benz", "mercedes maybach", "mg", "mini", "mitsubishi", "nissan", "porsche", "renault", "rolls royce", "subaru", "suzuki", "tank", "toyota", "volkswagen", "volvo",
+]);
+
+function normalizedBrand(brand: string): string {
+  return brand.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** نام‌های رایج DubiCars برای Mercedes/Maybach را با فهرست انتخابی هماهنگ می‌کند. */
+export function isAllowedDubicarsBrand(brand: string): boolean {
+  const normalized = normalizedBrand(brand);
+  return ALLOWED_DUBICARS_BRANDS.has(normalized) || normalized === "mercedes" || normalized === "maybach";
+}
+
+export function isEligibleDubicarsListing(listing: Pick<DubicarsListing, "brand" | "modelYear">): boolean {
+  return listing.modelYear >= MIN_MODEL_YEAR && isAllowedDubicarsBrand(listing.brand);
+}
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -365,12 +384,12 @@ export function parseDubicarsPage(html: string): DubicarsListing[] {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** مکث بین درخواست‌های صفحه (میلی‌ثانیه)؛ از DUBICARS_PAGE_DELAY_MS یا ۲۵۰۰ */
+/** مکث بین درخواست‌های صفحه (میلی‌ثانیه)؛ از DUBICARS_PAGE_DELAY_MS یا ۱۲۰۰۰ */
 export function pageDelayMs(): number {
   const raw = process.env.DUBICARS_PAGE_DELAY_MS?.trim();
-  if (!raw) return 2500;
+  if (!raw) return 12_000;
   const v = Number(raw);
-  return Number.isFinite(v) && v >= 0 ? v : 2500;
+  return Number.isFinite(v) && v >= 0 ? v : 12_000;
 }
 
 /** آدرس صفحه‌ی جست‌وجو (پیکربندی یا لاگ) */

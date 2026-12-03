@@ -5,7 +5,7 @@ import { db } from "./db";
 import {
   DUBICARS_USER_AGENT,
   DubicarsBlockedError,
-  MIN_MODEL_YEAR,
+  isEligibleDubicarsListing,
   dubicarsPageMetadata,
   dubicarsSearchUrl,
   fetchDubicarsPage,
@@ -347,7 +347,7 @@ export async function runSync(options: SyncOptions = {}): Promise<SyncResult> {
 
     const listings = parseDubicarsPage(fetched.html);
     // Count only filtered listings (2023+)
-    total += listings.filter(l => l.modelYear >= MIN_MODEL_YEAR).length;
+    total += listings.filter(isEligibleDubicarsListing).length;
 
     // حذف تکرار داخل صفحه، سپس پردازش هم‌زمان چند آگهی (سرعت دانلود عکس)
     const seen = new Set<string>();
@@ -355,7 +355,7 @@ export async function runSync(options: SyncOptions = {}): Promise<SyncResult> {
     for (const l of listings) {
       if (seen.has(l.externalId)) continue;
       // Skip vehicles older than 2023 — never imported
-      if (l.modelYear < MIN_MODEL_YEAR) {
+      if (!isEligibleDubicarsListing(l)) {
         seen.add(l.externalId);
         continue;
       }
@@ -461,7 +461,7 @@ export async function ingestListings(
   const dryRun = Boolean(options.dryRun);
   const seen = new Set<string>();
   const listings = input.filter((listing) => {
-    if (listing.modelYear < MIN_MODEL_YEAR || seen.has(listing.externalId)) return false;
+    if (!isEligibleDubicarsListing(listing) || seen.has(listing.externalId)) return false;
     seen.add(listing.externalId);
     return true;
   });
@@ -536,6 +536,21 @@ export async function ingestListings(
     totalPages,
     totalResults,
   };
+}
+
+/**
+ * پاک‌سازی امن داده‌های قدیمیِ واردشده پیش از اعمال فیلتر برند/سال.
+ * رکورد حذف نمی‌شود تا مدیر بتواند در صورت نیاز آن را برگرداند؛ فقط از کاتالوگ عمومی خارج می‌شود.
+ */
+export async function hideIneligibleDubicarsVehicles(): Promise<{ hidden: number; scanned: number }> {
+  const { items, total } = await db.listVehicles({ limit: 50_000 });
+  const stale = items.filter((vehicle) =>
+    String(vehicle.specifications.source ?? "") === SOURCE &&
+    !isEligibleDubicarsListing({ brand: vehicle.brand, modelYear: vehicle.modelYear }) &&
+    (vehicle.isPublished || vehicle.status !== "unavailable")
+  );
+  await Promise.all(stale.map((vehicle) => db.updateVehicle(vehicle.id, { isPublished: false, status: "unavailable" })));
+  return { hidden: stale.length, scanned: total };
 }
 
 /** تحلیل HTML ارسالی collector، سپس استفاده از مسیر مشترک ذخیره‌سازی آگهی‌ها. */

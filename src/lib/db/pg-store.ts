@@ -303,7 +303,7 @@ export const pgStore: Store = {
     if (query.status) add("status = ?", query.status);
     if (query.yearMin) { const v = fmtSqlNum(query.yearMin); if (v !== undefined) add("model_year >= ?", v); }
     if (query.yearMax) { const v = fmtSqlNum(query.yearMax); if (v !== undefined) add("model_year <= ?", v); }
-    if (query.yearOnly) where.push("model_year >= 2023");
+    if (query.yearOnly) where.push("model_year >= 2022");
     if (query.priceMin) { const v = fmtSqlNum(query.priceMin); if (v !== undefined) add("aed_price >= ?", v); }
     if (query.priceMax) { const v = fmtSqlNum(query.priceMax); if (v !== undefined) add("aed_price <= ?", v); }
     if (query.search?.trim()) {

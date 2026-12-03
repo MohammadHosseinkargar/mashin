@@ -23,10 +23,10 @@
  *   COLLECT_HEADLESS               true برای اجرا بدون پنجره (پیش‌فرض false؛ هنگام چالش می‌توانید دستی تأیید کنید)
  *   COLLECT_PROFILE_DIR            پوشه‌ی پروفایل مرورگر برای ماندن کوکی‌ها (پیش‌فرض .collector-profile)
  *   CHROME_PATH / CHROME_CHANNEL   مرورگر سیستم (مثلاً CHROME_CHANNEL=chrome)
- *   COLLECT_PAGE_DELAY_MS          مکث بین صفحه‌ها (پیش‌فرض ۳۵۰۰، با تصادفی‌سازی)
- *   COLLECT_FAST_EVERY_MIN         فاصله‌ی lane سریع (پیش‌فرض ۳)
- *   COLLECT_FAST_PAGES             تعداد صفحه‌ی lane سریع (پیش‌فرض ۲)
- *   COLLECT_CYCLE_REST_MIN         استراحت بعد از هر چرخه‌ی کامل (پیش‌فرض ۲۰)
+ *   COLLECT_PAGE_DELAY_MS          مکث بین صفحه‌ها (پیش‌فرض ۱۲۰۰۰، با تصادفی‌سازی)
+ *   COLLECT_FAST_EVERY_MIN         فاصله‌ی lane سریع (پیش‌فرض ۳۶۰ = هر ۶ ساعت)
+ *   COLLECT_FAST_PAGES             تعداد صفحه‌ی lane سریع (پیش‌فرض ۱)
+ *   COLLECT_CYCLE_REST_MIN         استراحت بعد از هر چرخه‌ی کامل (پیش‌فرض ۷۲۰ = ۱۲ ساعت)
  *
  * توجه: دریافت خودکار از یک وب‌سایت ممکن است با شرایط استفاده‌ی آن در تضاد باشد. راه پایدار و کاملاً
  * بدون محدودیت، دریافت فید/API رسمی از خودِ منبع است؛ این اسکریپت همان فید را هم می‌تواند به /api/ingest بدهد.
@@ -41,10 +41,10 @@ const TOKEN = (process.env.INGEST_TOKEN || "").trim();
 const MODE = (process.env.COLLECT_MODE || "browser").toLowerCase();
 const ONCE = process.argv.includes("--once");
 const int = (name, d, min = 0) => { const v = Number(process.env[name]); return Number.isFinite(v) && v >= min ? v : d; };
-const PAGE_DELAY = int("COLLECT_PAGE_DELAY_MS", 3500);
-const FAST_EVERY = int("COLLECT_FAST_EVERY_MIN", 3, 1) * 60_000;
-const FAST_PAGES = Math.min(10, Math.max(1, int("COLLECT_FAST_PAGES", 2, 1)));
-const CYCLE_REST = int("COLLECT_CYCLE_REST_MIN", 20, 1) * 60_000;
+const PAGE_DELAY = int("COLLECT_PAGE_DELAY_MS", 12_000);
+const FAST_EVERY = int("COLLECT_FAST_EVERY_MIN", 360, 5) * 60_000;
+const FAST_PAGES = Math.min(3, Math.max(1, int("COLLECT_FAST_PAGES", 1, 1)));
+const CYCLE_REST = int("COLLECT_CYCLE_REST_MIN", 720, 30) * 60_000;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const stamp = () => new Date().toISOString().replace("T", " ").slice(0, 19);
@@ -190,7 +190,7 @@ async function main() {
       if (e instanceof Fatal) { await fetcher.close(); die(e.message); }
       if (e instanceof Blocked) {
         blockStep = Math.min(blockStep + 1, 5);
-        const wait = 60_000 * 2 ** (blockStep - 1);
+        const wait = Math.min(4 * 60 * 60_000, 15 * 60_000 * 2 ** (blockStep - 1));
         blockedUntil = Date.now() + wait;
         log(`⚠ مسدود/چالش (${e.message}) — ${Math.round(wait / 60_000)} دقیقه صبر می‌کنیم.`);
       } else {

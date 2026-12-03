@@ -41,8 +41,8 @@ function startRateLoop() {
  * اگر Dubicars مسدود کرد، به‌جای تکرار بی‌فایده، با backoff نمایی (۱ تا ۳۰ دقیقه) صبر می‌کند.
  */
 function startSyncLoop() {
-  const fastEveryMs = num("DUBICARS_FAST_EVERY_MINUTES", 5, 1, 120) * 60_000;
-  const restMs = num("DUBICARS_CYCLE_REST_MINUTES", 30, 1, 1440) * 60_000;
+  const fastEveryMs = num("DUBICARS_FAST_EVERY_MINUTES", 360, 5, 1440) * 60_000;
+  const restMs = num("DUBICARS_CYCLE_REST_MINUTES", 720, 30, 1440) * 60_000;
   let nextFast = 0;
   let cycleResumeAt = 0;
   let blockedUntil = 0;
@@ -50,8 +50,8 @@ function startSyncLoop() {
 
   const onBlocked = () => {
     blockStep = Math.min(blockStep + 1, 5);
-    blockedUntil = Date.now() + 60_000 * 2 ** (blockStep - 1);
-    console.warn(`[jobs:sync] Dubicars مسدود کرد؛ ${Math.round((blockedUntil - Date.now()) / 60_000)} دقیقه صبر می‌کنیم. (برای دور زدن پایدار: collector خارجی)`);
+    blockedUntil = Date.now() + Math.min(4 * 60 * 60_000, 15 * 60_000 * 2 ** (blockStep - 1));
+    console.warn(`[jobs:sync] Dubicars مسدود کرد؛ ${Math.round((blockedUntil - Date.now()) / 60_000)} دقیقه صبر می‌کنیم. (برای اجرای پایدار: collector مرورگری)`);
   };
 
   loop("sync", 20_000, async () => {
