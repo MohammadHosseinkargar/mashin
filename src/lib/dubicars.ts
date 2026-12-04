@@ -409,6 +409,7 @@ export class DubicarsBlockedError extends Error {
 
 /** مکش‌های تلاش مجدد بعد از پاسخ مسدودکننده */
 const RETRY_DELAYS_MS = [12_000, 30_000];
+const BLOCKED_PAGE = /just a moment|cf-chl|challenge-platform|attention required|cf-browser-verification/i;
 
 async function fetchPage(url: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
@@ -429,7 +430,14 @@ async function fetchPage(url: string): Promise<string> {
       if (attempt >= RETRY_DELAYS_MS.length) throw e;
       continue;
     }
-    if (res.ok) return res.text();
+    if (res.ok) {
+      const html = await res.text();
+      // Cloudflare گاهی با HTTP 200 یک صفحه‌ی چالش می‌دهد؛ آن HTML کارت آگهی ندارد
+      // و اگر تشخیص داده نشود به‌اشتباه «هیچ آگهی» و خطای ۵۰۰ گزارش می‌شود.
+      if (!BLOCKED_PAGE.test(html)) return html;
+      if (attempt >= RETRY_DELAYS_MS.length) throw new DubicarsBlockedError(403);
+      continue;
+    }
     const retryable = res.status === 403 || res.status === 429 || res.status >= 500;
     if (!retryable || attempt >= RETRY_DELAYS_MS.length) {
       if (res.status === 403 || res.status === 429) throw new DubicarsBlockedError(res.status);

@@ -155,4 +155,6 @@ export const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   cursorFails: 0,
   totalImported: 0,
   totalUpdated: 0,
+  apifyMaxCount: 30,
+  apifyApiToken: "",
 };

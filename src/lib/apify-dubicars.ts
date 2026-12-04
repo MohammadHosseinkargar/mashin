@@ -82,23 +82,40 @@ function mapItem(item: unknown, index: number): DubicarsListing | null {
     available: bool(source, ["available", "isAvailable", "status"], true),
   };
 }
-function actorInput(): JsonRecord {
+export interface ApifyRunOptions {
+  /** تعداد آگهی درخواستی؛ روی ورودی Actor و مقدار env اولویت دارد */
+  maxCount?: number;
+  /** توکن ذخیره‌شده در پنل؛ بر APIFY_API_TOKEN اولویت دارد */
+  apiToken?: string;
+}
+
+function actorInput(options: ApifyRunOptions = {}): JsonRecord {
   const raw = process.env.APIFY_DUBICARS_INPUT?.trim();
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as JsonRecord;
-  } catch { throw new ApifyDubicarsError("APIFY_DUBICARS_INPUT باید یک JSON object معتبر باشد."); }
-  throw new ApifyDubicarsError("APIFY_DUBICARS_INPUT باید یک JSON object باشد.");
+  let base: JsonRecord = {};
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) base = parsed as JsonRecord;
+      else throw new ApifyDubicarsError("APIFY_DUBICARS_INPUT باید یک JSON object باشد.");
+    } catch (e) {
+      if (e instanceof ApifyDubicarsError) throw e;
+      throw new ApifyDubicarsError("APIFY_DUBICARS_INPUT باید یک JSON object معتبر باشد.");
+    }
+  }
+  return options.maxCount ? { ...base, maxCount: options.maxCount } : base;
 }
 
 /** اجرای Actor و تبدیل dataset آن به مدل مشترک واردسازی پروژه. */
-export async function fetchApifyDubicars(): Promise<{ listings: DubicarsListing[]; received: number }> {
-  const token = process.env.APIFY_API_TOKEN?.trim();
-  if (!token) throw new ApifyDubicarsError("APIFY_API_TOKEN در متغیرهای محیطی تنظیم نشده است.");
+export async function fetchApifyDubicars(options: ApifyRunOptions = {}): Promise<{ listings: DubicarsListing[]; received: number }> {
+  const token = options.apiToken?.trim() || process.env.APIFY_API_TOKEN?.trim();
+  if (!token) {
+    throw new ApifyDubicarsError(
+      "توکن Apify تنظیم نشده است؛ آن را در پنل همگام‌سازی وارد کنید یا APIFY_API_TOKEN را در env بگذارید.",
+    );
+  }
   const response = await fetch(`${API_ROOT}/acts/${ACTOR_ID}/run-sync-get-dataset-items`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(actorInput()), cache: "no-store", signal: AbortSignal.timeout(290_000),
+    body: JSON.stringify(actorInput(options)), cache: "no-store", signal: AbortSignal.timeout(290_000),
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 500);

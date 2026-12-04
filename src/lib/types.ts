@@ -84,7 +84,19 @@ export interface ImportSettings {
   cursorFails: number;
   totalImported: number;
   totalUpdated: number;
+  /** تعداد آگهی درخواستی از Actor Apify در هر اجرای دستی (هر آگهی هزینه دارد) */
+  apifyMaxCount: number;
+  /** توکن Apify قابل‌تغییر از پنل؛ فقط سمت سرور خوانده می‌شود و هرگز به مرورگر کامل برنمی‌گردد */
+  apifyApiToken: string;
 }
+
+/** تنظیمات همگام‌سازی همان‌طور که پنل می‌بیند؛ توکن فقط به‌صورت پوشانده‌شده برمی‌گردد */
+export type ImportSettingsView = Omit<ImportSettings, "apifyApiToken"> & {
+  /** آیا توکنی برای Apify ذخیره شده است */
+  apifyApiTokenSet: boolean;
+  /** بخشی از توکن ذخیره‌شده برای یادآوری، بدون افشای کامل */
+  apifyApiTokenHint: string;
+};
 
 export interface VehicleQuery {
   publishedOnly?: boolean;
