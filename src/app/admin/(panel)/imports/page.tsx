@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, DownloadCloud, Filter, FlaskConical, KeyRound, RefreshCw, Zap } from "lucide-react";
+import { CheckCircle2, DownloadCloud, Filter, FlaskConical, KeyRound, RefreshCw, ShieldCheck, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin-shell";
@@ -29,15 +29,29 @@ interface Result {
 
 interface ApifyResult {
   received: number;
+  billed: number;
+  requested: number;
+  from: number;
+  to: number;
+  reachedEnd: boolean;
   created: number;
   updated: number;
   unchanged: number;
+  known: number;
   images: number;
+}
+
+interface PruneResult {
+  checked: number;
+  marked: number;
+  remaining: number;
 }
 
 const APIFY_COUNT_DEFAULT = 30;
 /** قیمت Actor برای هر آگهی (دلار)؛ برای نمایش هزینه‌ی تقریبی پیش از اجرا */
 const APIFY_PRICE_PER_LISTING = 0.005;
+/** بیشترین شماره‌ی مجاز؛ هم‌راستا با سقف سرور */
+const APIFY_POS_MAX = 20_000;
 
 function countFrom(raw: string): number {
   const n = Math.floor(Number(raw));
@@ -45,16 +59,28 @@ function countFrom(raw: string): number {
   return Math.min(1000, n);
 }
 
+function positionFrom(raw: string): number {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(APIFY_POS_MAX, n);
+}
+
 export default function ImportsPage() {
   const { data, loading, error, setData } = useResource<ImportSettingsView>("/api/admin/imports");
-  const [busy, setBusy] = useState<"sync" | "dry" | "reconcile" | "apify" | "apify-token" | null>(null);
+  const [busy, setBusy] = useState<"sync" | "dry" | "reconcile" | "apify" | "apify-token" | "apify-prune" | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [apifyResult, setApifyResult] = useState<ApifyResult | null>(null);
+  const [pruneResult, setPruneResult] = useState<PruneResult | null>(null);
   const [countDraft, setCountDraft] = useState<string | null>(null);
+  const [fromDraft, setFromDraft] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState<string | null>(null);
   const [confirmApify, setConfirmApify] = useState(false);
   const countValue = countDraft ?? String(data?.apifyMaxCount ?? APIFY_COUNT_DEFAULT);
+  const fromValue = fromDraft ?? String(data?.apifyFrom ?? 1);
   const apifyCount = countFrom(countValue);
+  const apifyFrom = positionFrom(fromValue);
+  const apifyTo = Math.min(APIFY_POS_MAX, apifyFrom + apifyCount - 1);
+  const cost = (apifyTo * APIFY_PRICE_PER_LISTING).toFixed(2);
 
   async function toggle(enabled: boolean) {
     try { setData(await api<ImportSettingsView>("/api/admin/imports", { method: "POST", json: { action: "toggle", enabled } })); }
@@ -75,10 +101,16 @@ export default function ImportsPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "همگام‌سازی ناموفق بود."); }
     finally { setBusy(null); }
   }
-  async function saveApifyCount() {
-    if (!data || apifyCount === data.apifyMaxCount) return;
-    try { setData(await api<ImportSettingsView>("/api/admin/imports", { method: "POST", json: { action: "apify-config", maxCount: apifyCount } })); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "ذخیره‌ی تعداد ناموفق بود."); }
+  /** بازه‌ی ذخیره‌شده را نگه می‌دارد تا اجرای بعدی از همان‌جا ادامه دهد. */
+  async function saveApifyRange() {
+    if (!data) return;
+    if (apifyCount === data.apifyMaxCount && apifyFrom === data.apifyFrom) return;
+    try {
+      setData(await api<ImportSettingsView>("/api/admin/imports", {
+        method: "POST",
+        json: { action: "apify-config", maxCount: apifyCount, from: apifyFrom },
+      }));
+    } catch (e) { toast.error(e instanceof Error ? e.message : "ذخیره‌ی بازه ناموفق بود."); }
   }
   /** توکن را تغییر می‌دهد یا با مقدار خالی پاک می‌کند؛ پنل فقط نسخه‌ی پوشانده را پس می‌گیرد. */
   async function saveApifyToken(value: string) {
@@ -95,10 +127,25 @@ export default function ImportsPage() {
     setConfirmApify(false);
     setBusy("apify");
     try {
-      const r = await api<{ result: ApifyResult; settings: ImportSettingsView }>("/api/admin/imports", { method: "POST", json: { action: "apify", maxCount: apifyCount } });
+      const r = await api<{ result: ApifyResult; settings: ImportSettingsView }>("/api/admin/imports", {
+        method: "POST",
+        json: { action: "apify", from: apifyFrom, count: apifyCount },
+      });
       setApifyResult(r.result); setData(r.settings);
-      toast.success(`${toFa(r.result.received)} آگهی از Apify دریافت شد: ${toFa(r.result.created)} جدید، ${toFa(r.result.updated)} به‌روزرسانی.`);
+      toast.success(
+        `${toFa(r.result.received)} آگهی از بازه‌ی ${toFa(r.result.from)} تا ${toFa(Math.max(r.result.from, r.result.to))} دریافت شد: ` +
+        `${toFa(r.result.created)} جدید، ${toFa(r.result.updated)} به‌روزرسانی، ${toFa(r.result.known)} از قبل موجود.`
+      );
     } catch (e) { toast.error(e instanceof Error ? e.message : "دریافت از Apify ناموفق بود."); }
+    finally { setBusy(null); }
+  }
+  async function pruneRemoved() {
+    setBusy("apify-prune");
+    try {
+      const r = await api<PruneResult>("/api/admin/imports", { method: "POST", json: { action: "apify-prune", limit: 60 } });
+      setPruneResult(r);
+      toast.success(`${toFa(r.checked)} آگهی بررسی شد؛ ${toFa(r.marked)} آگهی حذف‌شده از کاتالوگ پنهان شد.`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "بررسی آگهی‌های حذف‌شده ناموفق بود."); }
     finally { setBusy(null); }
   }
   async function reconcile() {
@@ -204,31 +251,69 @@ export default function ImportsPage() {
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <Field
-            label="تعداد آگهی در هر اجرا"
-            hint={`هزینه‌ی تقریبی: ${toFa((apifyCount * APIFY_PRICE_PER_LISTING).toFixed(2))} دلار`}
-            className="w-full sm:w-56"
+            label="از آگهی شماره"
+            hint={`اجرای بعدی خودکار از ${toFa(data.apifyFrom)} شروع می‌شود`}
+            className="w-full sm:w-40"
+          >
+            <Input
+              type="number" inputMode="numeric" min={1} max={APIFY_POS_MAX} step={1} dir="ltr"
+              value={fromValue}
+              onChange={(e) => setFromDraft(e.target.value)}
+              onBlur={() => void saveApifyRange()}
+              disabled={busy !== null}
+            />
+          </Field>
+          <Field
+            label="تعداد در این اجرا"
+            hint={`بازه: ${toFa(apifyFrom)} تا ${toFa(apifyTo)}`}
+            className="w-full sm:w-44"
           >
             <Input
               type="number" inputMode="numeric" min={1} max={1000} step={1} dir="ltr"
               value={countValue}
               onChange={(e) => setCountDraft(e.target.value)}
-              onBlur={() => void saveApifyCount()}
+              onBlur={() => void saveApifyRange()}
               disabled={busy !== null}
             />
           </Field>
           <Button variant="outline" onClick={() => setConfirmApify(true)} loading={busy === "apify"} disabled={!data.enabled || busy !== null}>
-            <Zap className="size-5" />دریافت از Apify
+            <Zap className="size-5" />دریافت این بازه
           </Button>
+        </div>
+        <p className="rounded-xl bg-gold/10 p-3 text-xs leading-6 text-gold">
+          Actor انتخابی offset ندارد و همیشه از آگهی شماره ۱ می‌خواند؛ برای رسیدن به بازه‌ی {toFa(apifyFrom)} تا {toFa(apifyTo)}، {toFa(apifyTo)} آگهی از ابتدای فهرست خوانده و هزینه می‌شود (حدود {toFa(cost)} دلار). آگهی‌های تکراری دوباره در سایت ساخته نمی‌شوند و تصاویرشان دانلود نمی‌شود، ولی هزینه‌ی Apify همچنان بر اساس تعداد خوانده‌شده است.
+        </p>
+        <div className="grid gap-2 rounded-2xl bg-white/4 p-4 text-sm sm:grid-cols-3">
+          <div><p className="text-xs text-muted">پوشش تا شماره</p><p className="font-bold">{data.apifyCoveredTo > 0 ? toFa(data.apifyCoveredTo) : "—"}</p></div>
+          <div><p className="text-xs text-muted">کل فهرست</p><p className="font-bold">{data.apifyFullTotal > 0 ? toFa(data.apifyFullTotal) : "نامشخص"}</p></div>
+          <div><p className="text-xs text-muted">وضعیت چرخه</p><p className="font-bold">{data.apifyCycleDone ? "کامل شد — اجرای بعدی فقط برای تغییرات" : "در جریان"}</p></div>
         </div>
         {!data.enabled && <p className="text-xs text-faint">برای اجرا، ابتدا «فعال‌سازی همگام‌سازی» را روشن کنید.</p>}
         {apifyResult && (
           <div className="flex items-start gap-3 rounded-xl bg-mint/10 p-4 text-sm text-mint">
             <CheckCircle2 className="size-5 shrink-0" />
-            <p>
-              {toFa(apifyResult.received)} آگهی از Apify دریافت شد: {toFa(apifyResult.created)} جدید، {toFa(apifyResult.updated)} به‌روزرسانی، {toFa(apifyResult.unchanged)} بدون تغییر
-              {apifyResult.images ? `، ${toFa(apifyResult.images)} تصویر تازه` : ""}.
-            </p>
+            <div className="space-y-1">
+              <p>
+                بازه‌ی {toFa(apifyResult.from)} تا {toFa(Math.max(apifyResult.from, apifyResult.to))}: {toFa(apifyResult.received)} آگهی ({toFa(apifyResult.billed)} آگهی خوانده شد): {toFa(apifyResult.created)} جدید، {toFa(apifyResult.updated)} به‌روزرسانی، {toFa(apifyResult.unchanged)} بدون تغییر، {toFa(apifyResult.known)} از قبل موجود
+                {apifyResult.images ? `، ${toFa(apifyResult.images)} تصویر تازه` : ""}.
+              </p>
+              {apifyResult.reachedEnd && <p className="text-muted">انتهای فهرست Apify رسید؛ شماره‌ی شروع برای چرخه‌ی بعد به ۱ برگشت.</p>}
+            </div>
           </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-4">
+          <Button variant="outline" onClick={() => void pruneRemoved()} loading={busy === "apify-prune"} disabled={busy !== null}>
+            <ShieldCheck className="size-5" />بررسی آگهی‌های حذف‌شده
+          </Button>
+          <p className="text-xs leading-6 text-faint">
+            رایگان و بدون Apify: لینک منبع آگهی‌های منتشرشده بررسی می‌شود و فقط اگر ۴۰۴ دو بار تأیید شد از کاتالوگ پنهان می‌شوند. هر کلیک تا ۶۰ آگهی را بررسی می‌کند.
+          </p>
+        </div>
+        {pruneResult && (
+          <p className="rounded-xl bg-mint/10 p-3 text-sm text-mint">
+            {toFa(pruneResult.checked)} آگهی بررسی شد؛ {toFa(pruneResult.marked)} آگهی حذف‌شده پنهان شد
+            {pruneResult.remaining > 0 ? `؛ ${toFa(pruneResult.remaining)} آگهی هنوز بررسی نشده است.` : "؛ همه‌ی آگهی‌ها بررسی شدند."}
+          </p>
         )}
       </section>
       <ConfirmModal
@@ -238,7 +323,7 @@ export default function ImportsPage() {
         title="دریافت از Apify"
         confirmLabel="شروع و پرداخت هزینه"
         loading={busy === "apify"}
-        message={`برای ${toFa(apifyCount)} آگهی، Actor اپیفای حدود ${toFa((apifyCount * APIFY_PRICE_PER_LISTING).toFixed(2))} دلار از اعتبار شما مصرف می‌کند. ادامه می‌دهید؟`}
+        message={`بازه‌ی ${toFa(apifyFrom)} تا ${toFa(apifyTo)}: Actor از ابتدای فهرست می‌خواند و برای ${toFa(apifyTo)} آگهی حدود ${toFa(cost)} دلار از اعتبار شما مصرف می‌کند. ادامه می‌دهید؟`}
       />
     </>
   );

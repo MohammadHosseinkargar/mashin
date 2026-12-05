@@ -313,7 +313,10 @@ export const jsonStore: Store = {
     }),
   async findTrackedBySuffix(suffix) {
     const key = suffix.trim();
-    return (await read()).trackedVehicles.filter((v) => v.chassisSuffix === key);
+    return (await read()).trackedVehicles.filter((v) => {
+      const s = v.chassisSuffix;
+      return s === key || s.endsWith(key) || key.endsWith(s);
+    });
   },
   async nextTrackedRow() {
     return (await read()).trackedVehicles.reduce((m, v) => Math.max(m, v.rowNumber), 0) + 1;

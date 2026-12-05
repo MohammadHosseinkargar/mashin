@@ -10,8 +10,9 @@ export const PATCH = route<IdCtx>(async (req, ctx) => {
   if (!current) return fail("خودرو یافت نشد.", 404);
 
   if (patch.chassisSuffix && patch.chassisSuffix !== current.chassisSuffix) {
-    const duplicate = await db.findTrackedBySuffix(patch.chassisSuffix);
-    if (duplicate.some((v) => v.id !== id)) return fail("این ۶ رقم شاسی قبلاً برای خودروی دیگری ثبت شده است.", 409);
+    const all = await db.listTrackedVehicles({ limit: 5000 });
+    const duplicate = all.items.filter((v) => v.chassisSuffix === patch.chassisSuffix && v.id !== id);
+    if (duplicate.length > 0) return fail("این شماره شاسی قبلاً برای خودروی دیگری ثبت شده است.", 409);
   }
 
   const updated = await db.updateTrackedVehicle(id, patch);

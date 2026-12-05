@@ -20,8 +20,8 @@ export function TrackLookup() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(suffix)) {
-      setError("لطفاً دقیقاً ۶ رقم آخر شماره شاسی را وارد کنید.");
+    if (!/^\d{5,7}$/.test(suffix)) {
+      setError("لطفاً بین ۵ تا ۷ رقم آخر شماره شاسی را وارد کنید.");
       setResult(null);
       inputRef.current?.focus();
       return;
@@ -43,7 +43,7 @@ export function TrackLookup() {
     <div>
       <form onSubmit={submit} className="card-surface rounded-3xl p-5 sm:p-6">
         <label htmlFor="chassis-suffix" className="mb-3 block text-sm font-medium text-muted">
-          ۶ رقم آخر شماره شاسی خود را وارد کنید
+          ۵ تا ۷ رقم آخر شماره شاسی خود را وارد کنید
         </label>
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
@@ -52,11 +52,11 @@ export function TrackLookup() {
               id="chassis-suffix"
               ref={inputRef}
               value={suffix}
-              onChange={(e) => setSuffix(toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
-              placeholder="123456"
+              onChange={(e) => setSuffix(toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 7))}
+              placeholder="1234567"
               inputMode="numeric"
               dir="ltr"
-              maxLength={6}
+              maxLength={7}
               autoComplete="off"
               aria-describedby="chassis-hint"
               className="ps-12 text-start text-lg tracking-[0.35em]"

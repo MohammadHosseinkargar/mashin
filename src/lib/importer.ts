@@ -80,6 +80,8 @@ export interface IngestResult {
   created: number;
   updated: number;
   unchanged: number;
+  /** آگهی‌هایی که از قبل در سایت بودند (به‌روزرسانی یا بدون تغییر) */
+  known: number;
   images: number;
   dryRun: boolean;
   done: boolean;
@@ -471,6 +473,7 @@ export async function ingestListings(
   let created = 0;
   let updated = 0;
   let unchanged = 0;
+  let known = 0;
   let freshImages = 0;
 
   for (let i = 0; i < listings.length; i += 4) {
@@ -483,6 +486,7 @@ export async function ingestListings(
       const data = toVehicle(listing, mergeImages(downloaded.paths, found?.images ?? [], listing));
 
       if (found) {
+        known++;
         if (!needsUpdate(found, data)) {
           unchanged++;
           return;
@@ -529,6 +533,7 @@ export async function ingestListings(
     created,
     updated,
     unchanged,
+    known,
     images: freshImages,
     dryRun,
     done,

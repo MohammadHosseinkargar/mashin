@@ -98,7 +98,7 @@ const rowNumberField = z.preprocess(
 
 const chassisSuffixField = z.preprocess(
   (v) => (typeof v === "string" ? toEnDigits(v).replace(/[\s-]/g, "") : v),
-  z.string({ required_error: "۶ رقم آخر شاسی را وارد کنید" }).regex(/^\d{6}$/, "۶ رقم آخر شاسی باید دقیقاً ۶ رقم باشد"),
+  z.string({ required_error: "۵ تا ۷ رقم آخر شاسی را وارد کنید" }).regex(/^\d{5,7}$/, "شماره شاسی باید بین ۵ تا ۷ رقم باشد"),
 );
 
 const mobileField = z.preprocess(
@@ -125,7 +125,7 @@ export const trackedVehiclePatchSchema = trackedVehicleSchema.partial();
 
 export const lookupSuffixSchema = z.preprocess(
   (v) => (typeof v === "string" ? toEnDigits(v).replace(/[\s-]/g, "") : v),
-  z.string({ required_error: "۶ رقم آخر شاسی را وارد کنید" }).regex(/^\d{6}$/, "۶ رقم آخر شاسی باید دقیقاً ۶ رقم باشد"),
+  z.string({ required_error: "۵ تا ۷ رقم آخر شاسی را وارد کنید" }).regex(/^\d{5,7}$/, "شماره شاسی باید بین ۵ تا ۷ رقم باشد"),
 );
 
 export const settingsSchema = z

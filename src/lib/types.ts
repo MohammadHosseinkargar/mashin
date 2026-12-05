@@ -86,6 +86,14 @@ export interface ImportSettings {
   totalUpdated: number;
   /** تعداد آگهی درخواستی از Actor Apify در هر اجرای دستی (هر آگهی هزینه دارد) */
   apifyMaxCount: number;
+  /** شماره‌ی آگهی بعدی در فهرست Apify (۱ مبنا)؛ هر اجرا خودکار جلو می‌رود */
+  apifyFrom: number;
+  /** بالاترین شماره‌ای که از فهرست Apify پوشش داده شده */
+  apifyCoveredTo: number;
+  /** کل آگهی‌های فهرست Apify؛ ۰ یعنی نامشخص (با رسیدن به انتهای فهرست پر می‌شود) */
+  apifyFullTotal: number;
+  /** یک‌بار تا انتهای فهرست رفته‌ایم؛ اجرای بعدی فقط برای تغییرات است */
+  apifyCycleDone: boolean;
   /** توکن Apify قابل‌تغییر از پنل؛ فقط سمت سرور خوانده می‌شود و هرگز به مرورگر کامل برنمی‌گردد */
   apifyApiToken: string;
 }

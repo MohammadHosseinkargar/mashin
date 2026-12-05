@@ -22,8 +22,9 @@ export const GET = route(async (req) => {
 
 export const POST = route(async (req) => {
   const parsed = trackedVehicleSchema.parse(await req.json());
-  const duplicate = await db.findTrackedBySuffix(parsed.chassisSuffix);
-  if (duplicate.length > 0) return fail("این ۶ رقم شاسی قبلاً برای خودروی دیگری ثبت شده است.", 409);
+  const all = await db.listTrackedVehicles({ limit: 5000 });
+  const duplicate = all.items.filter((v) => v.chassisSuffix === parsed.chassisSuffix);
+  if (duplicate.length > 0) return fail("این شماره شاسی قبلاً برای خودروی دیگری ثبت شده است.", 409);
 
   const rowNumber = parsed.rowNumber ?? (await db.nextTrackedRow());
   const created = await db.createTrackedVehicle({ ...parsed, rowNumber });

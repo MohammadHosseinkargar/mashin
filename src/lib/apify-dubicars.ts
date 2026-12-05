@@ -83,8 +83,10 @@ function mapItem(item: unknown, index: number): DubicarsListing | null {
   };
 }
 export interface ApifyRunOptions {
-  /** تعداد آگهی درخواستی؛ روی ورودی Actor و مقدار env اولویت دارد */
+  /** تعداد آگهی درخواستی از ابتدای فهرست؛ روی ورودی Actor و مقدار env اولویت دارد */
   maxCount?: number;
+  /** تعداد آگهی ابتدای فهرست که کنار گذاشته می‌شود (Actor خودش offset ندارد) */
+  skip?: number;
   /** توکن ذخیره‌شده در پنل؛ بر APIFY_API_TOKEN اولویت دارد */
   apiToken?: string;
 }
@@ -105,8 +107,14 @@ function actorInput(options: ApifyRunOptions = {}): JsonRecord {
   return options.maxCount ? { ...base, maxCount: options.maxCount } : base;
 }
 
-/** اجرای Actor و تبدیل dataset آن به مدل مشترک واردسازی پروژه. */
-export async function fetchApifyDubicars(options: ApifyRunOptions = {}): Promise<{ listings: DubicarsListing[]; received: number }> {
+/**
+ * اجرای Actor و تبدیل dataset آن به مدل مشترک وارد‌سازی پروژه.
+ * `billed` تعداد آیتم‌هایی است که Actor تولید کرده (و هزینه‌اش حساب شده) و
+ * `received` فقط همان بازه‌ی درخواستی بعد از `skip` است.
+ */
+export async function fetchApifyDubicars(
+  options: ApifyRunOptions = {},
+): Promise<{ listings: DubicarsListing[]; received: number; billed: number }> {
   const token = options.apiToken?.trim() || process.env.APIFY_API_TOKEN?.trim();
   if (!token) {
     throw new ApifyDubicarsError(
@@ -123,7 +131,12 @@ export async function fetchApifyDubicars(options: ApifyRunOptions = {}): Promise
   }
   const data: unknown = await response.json();
   if (!Array.isArray(data)) throw new ApifyDubicarsError("پاسخ dataset از Apify آرایه نبود.");
+  const skip = Math.max(0, Math.floor(options.skip ?? 0));
+  const slice = skip > 0 ? data.slice(skip) : data;
   const unique = new Map<string, DubicarsListing>();
-  data.forEach((item, index) => { const listing = mapItem(item, index); if (listing) unique.set(listing.externalId, listing); });
-  return { listings: [...unique.values()], received: data.length };
+  slice.forEach((item, index) => {
+    const listing = mapItem(item, skip + index);
+    if (listing) unique.set(listing.externalId, listing);
+  });
+  return { listings: [...unique.values()], received: slice.length, billed: data.length };
 }

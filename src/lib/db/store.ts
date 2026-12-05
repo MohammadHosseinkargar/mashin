@@ -156,5 +156,9 @@ export const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   totalImported: 0,
   totalUpdated: 0,
   apifyMaxCount: 30,
+  apifyFrom: 1,
+  apifyCoveredTo: 0,
+  apifyFullTotal: 0,
+  apifyCycleDone: false,
   apifyApiToken: "",
 };

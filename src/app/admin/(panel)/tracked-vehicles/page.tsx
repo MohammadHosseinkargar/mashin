@@ -48,7 +48,7 @@ function validate(f: FormState): Errors {
   const e: Errors = {};
   if (f.rowNumber && !/^\d{1,6}$/.test(f.rowNumber)) e.rowNumber = "ردیف باید عددی حداکثر ۶ رقمی باشد.";
   if (f.carName.trim().length < 2) e.carName = "نام ماشین را وارد کنید.";
-  if (!/^\d{6}$/.test(f.chassisSuffix)) e.chassisSuffix = "باید دقیقاً ۶ رقم باشد.";
+  if (!/^\d{5,7}$/.test(f.chassisSuffix)) e.chassisSuffix = "باید بین ۵ تا ۷ رقم باشد.";
   if (f.ownerName.trim().length < 2) e.ownerName = "نام مالک را وارد کنید.";
   if (!/^09\d{9}$/.test(f.ownerPhone)) e.ownerPhone = "شماره موبایل معتبر نیست (نمونه: 09123456789).";
   return e;
@@ -271,12 +271,12 @@ export default function TrackedVehiclesPage() {
         </div>
         <Input
           value={chassis}
-          onChange={(e) => { setChassis(toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 6)); setPage(1); }}
-          placeholder="۶ رقم آخر شاسی"
+          onChange={(e) => { setChassis(toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 7)); setPage(1); }}
+          placeholder="۵ تا ۷ رقم آخر شاسی"
           inputMode="numeric"
           dir="ltr"
           className="text-start tracking-[0.2em]"
-          aria-label="جستجوی ۶ رقم آخر شاسی"
+          aria-label="جستجوی ۵ تا ۷ رقم آخر شاسی"
         />
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} aria-label="فیلتر وضعیت">
           <option value="">همه وضعیت‌ها</option>
@@ -308,7 +308,7 @@ export default function TrackedVehiclesPage() {
                 <tr className="border-b border-line text-xs text-faint">
                   <th className="px-4 py-3 text-start font-medium">ردیف</th>
                   <th className="px-4 py-3 text-start font-medium">نام ماشین</th>
-                  <th className="px-4 py-3 text-start font-medium">۶ رقم آخر شاسی</th>
+                  <th className="px-4 py-3 text-start font-medium">آخر شاسی</th>
                   <th className="px-4 py-3 text-start font-medium">نام مالک</th>
                   <th className="px-4 py-3 text-start font-medium">شماره تماس</th>
                   <th className="px-4 py-3 text-start font-medium">وضعیت</th>
@@ -400,14 +400,14 @@ export default function TrackedVehiclesPage() {
             <Input ref={nameRef} value={form.carName} onChange={(e) => setForm({ ...form, carName: e.target.value })} placeholder="مثلاً تویوتا لندکروزر" autoFocus />
           </Field>
 
-          <Field label="۶ رقم آخر شماره شاسی" hint="دقیقاً ۶ رقم؛ همین عدد برای استعلام عمومی استفاده می‌شود." error={errors.chassisSuffix}>
+          <Field label="۵ تا ۷ رقم آخر شماره شاسی" hint="بین ۵ تا ۷ رقم؛ همین عدد برای استعلام عمومی استفاده می‌شود." error={errors.chassisSuffix}>
             <Input
               value={form.chassisSuffix}
-              onChange={(e) => setForm({ ...form, chassisSuffix: toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 6) })}
-              placeholder="123456"
+              onChange={(e) => setForm({ ...form, chassisSuffix: toEnDigits(e.target.value).replace(/\D/g, "").slice(0, 7) })}
+              placeholder="1234567"
               inputMode="numeric"
               dir="ltr"
-              maxLength={6}
+              maxLength={7}
               className="text-start tracking-[0.3em]"
             />
           </Field>

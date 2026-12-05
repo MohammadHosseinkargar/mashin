@@ -18,10 +18,10 @@ export const GET = route(async (req) => {
   const found = await db.findTrackedBySuffix(suffix);
 
   if (found.length === 0) {
-    return fail("خودرویی با این ۶ رقم شاسی پیدا نشد. لطفاً شماره را بررسی کنید.", 404);
+    return fail("خودرویی با این شماره شاسی پیدا نشد. لطفاً شماره را بررسی کنید.", 404);
   }
   if (found.length > 1) {
-    return fail("چند خودرو با این ۶ رقم شاسی ثبت شده است؛ برای بررسی با پشتیبانی تماس بگیرید.", 409);
+    return fail("چند خودرو با این شماره شاسی ثبت شده است؛ برای بررسی با پشتیبانی تماس بگیرید.", 409);
   }
 
   const v = found[0];

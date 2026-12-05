@@ -473,7 +473,11 @@ export const pgStore: Store = {
     return (await q("DELETE FROM tracked_vehicles WHERE id = $1 RETURNING id", [id])).length > 0;
   },
   async findTrackedBySuffix(suffix) {
-    return (await q<Row>("SELECT * FROM tracked_vehicles WHERE chassis_suffix = $1 ORDER BY row_number ASC", [suffix.trim()])).map(toTracked);
+    const key = suffix.trim();
+    return (await q<Row>(
+      "SELECT * FROM tracked_vehicles WHERE chassis_suffix = $1 OR chassis_suffix LIKE '%' || $1 OR $1 LIKE '%' || chassis_suffix ORDER BY row_number ASC",
+      [key],
+    )).map(toTracked);
   },
   async nextTrackedRow() {
     const rows = await q<Row>("SELECT COALESCE(MAX(row_number), 0) + 1 AS n FROM tracked_vehicles");
