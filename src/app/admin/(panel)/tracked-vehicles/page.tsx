@@ -325,7 +325,7 @@ export default function TrackedVehiclesPage() {
                       <span dir="ltr" className="rounded-lg bg-white/5 px-2 py-1 font-mono text-[13px] tracking-[0.18em] text-ink">{v.chassisSuffix}</span>
                     </td>
                     <td className="px-4 py-3 text-muted" dir="auto">{v.ownerName}</td>
-                    <td className="px-4 py-3 text-muted"><span dir="ltr">{toFa(v.ownerPhone)}</span></td>
+                    <td className="px-4 py-3 text-muted"><span dir="ltr">{v.ownerPhone}</span></td>
                     <td className="px-4 py-3">
                       <div className="relative inline-flex items-center">
                         <select

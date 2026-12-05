@@ -68,7 +68,7 @@ export function TrackLookup() {
           </Button>
         </div>
         <p id="chassis-hint" className="mt-3 text-xs leading-6 text-faint">
-          این شش رقم در کارت مشخصات خودرو یا مدارک واردات ثبت شده است.
+          اعداد آخر شماره شاسی (VIN) را که بعد از حروف قرار دارند وارد کنید؛ معمولاً ۵ تا ۷ رقم پایانی.
         </p>
       </form>
 
@@ -116,7 +116,7 @@ export function TrackLookup() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white/[0.03] p-4">
-                <span className="text-sm text-muted">۶ رقم آخر شاسی</span>
+                <span className="text-sm text-muted">آخر شاسی</span>
                 <span dir="ltr" className="rounded-lg bg-surface-3 px-3 py-1.5 font-mono text-base tracking-[0.3em] text-ink">
                   {result.chassisSuffix}
                 </span>
