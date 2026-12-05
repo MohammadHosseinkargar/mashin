@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/admin-shell";
 import { Button, EmptyState, Input, Spinner } from "@/components/ui";
 import { toFa } from "@/lib/format";
 
-const PAGE_LIMIT = 500;
+const PAGE_LIMIT = 250;
 const DISPLAY_PAGE_SIZE = 50;
 const POLL_MS = 5000;
 
@@ -76,14 +76,21 @@ export default function RemoteCarsPage() {
   const [added, setAdded] = useState(0);
   const [removed, setRemoved] = useState(0);
   const [polling, setPolling] = useState(true);
+  const [autoImport, setAutoImport] = useState(true);
+  const autoImportRef = useRef(autoImport);
+  useEffect(() => { autoImportRef.current = autoImport; }, [autoImport]);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState<{ created: number; updated: number; unchanged: number; total: number; dryRun: boolean } | null>(null);
+  const importedOnceRef = useRef(false);
   const [health, setHealth] = useState<{ ok?: boolean; cars?: number; updatedAt?: string; authRequired?: boolean; service?: string } | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [progress, setProgress] = useState(0);
   const runningRef = useRef(false);
 
-  const withTimeout = (s?: AbortSignal, ms = 20000) => (s ? AbortSignal.any([s, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+  const withTimeout = (s?: AbortSignal, ms = 40000) => (s ? AbortSignal.any([s, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
 
-  const fetchAll = useCallback(async (signal?: AbortSignal): Promise<{ cars: RemoteCar[]; etag: string }> => {
+  const fetchAll = useCallback(async (signal?: AbortSignal, onPage?: (cars: RemoteCar[]) => void): Promise<{ cars: RemoteCar[]; etag: string }> => {
     const sig = withTimeout(signal);
     // probe etag
     const probeRes = await fetch("/api/admin/remote-cars?limit=1&offset=0", { cache: "no-store", signal: sig });
@@ -105,6 +112,7 @@ export default function RemoteCarsPage() {
       const json = await res.json();
       const items = (json?.cars ?? []) as RemoteCar[];
       all.push(...items);
+      onPage?.(all.slice());
       const returned = Number(json?.returned);
       const returnedCount = Number.isFinite(returned) ? returned : items.length;
       if (returnedCount < PAGE_LIMIT || items.length === 0) break;
@@ -112,6 +120,26 @@ export default function RemoteCarsPage() {
       if (offset > 10_000_000) break;
     }
     return { cars: all, etag: probeEtag };
+  }, []);
+
+  const runImport = useCallback(async (dryRun = false) => {
+    setImportBusy(true);
+    try {
+      const res = await fetch("/api/admin/remote-cars/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "واردسازی انجام نشد");
+      const r = (json?.data ?? {}) as { created: number; updated: number; unchanged: number; total: number; dryRun: boolean };
+      setImportResult(r);
+      toast.success(`واردسازی: ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر (کل ${r.total}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "واردسازی ناموفق بود.");
+    } finally {
+      setImportBusy(false);
+    }
   }, []);
 
   const fetchHealth = useCallback(async (signal?: AbortSignal) => {
@@ -134,7 +162,11 @@ export default function RemoteCarsPage() {
     try {
       if (!currentEtag) {
         setStatus("loading");
-        const { cars: fresh, etag: newEtag } = await fetchAll(signal);
+        setProgress(0);
+        const { cars: fresh, etag: newEtag } = await fetchAll(signal, (partial) => {
+          setCars(partial);
+          setProgress(partial.length);
+        });
         setCars(fresh);
         etagRef.current = newEtag;
         setAdded(0);
@@ -143,6 +175,10 @@ export default function RemoteCarsPage() {
         setStatus("ok");
         setError(null);
         await fetchHealth(signal);
+        if (autoImportRef.current && !importedOnceRef.current) {
+          importedOnceRef.current = true;
+          void runImport();
+        }
         return;
       }
 
@@ -168,7 +204,8 @@ export default function RemoteCarsPage() {
       const { cars: fresh } = await fetchAll(signal);
       const oldIds = new Set(carsRef.current.map(carId));
       const newIds = new Set(fresh.map(carId));
-      setAdded(fresh.filter((c) => !oldIds.has(carId(c))).length);
+      const addedCount = fresh.filter((c) => !oldIds.has(carId(c))).length;
+      setAdded(addedCount);
       setRemoved(carsRef.current.filter((c) => !newIds.has(carId(c))).length);
       setCars(fresh);
       etagRef.current = newEtag;
@@ -176,6 +213,7 @@ export default function RemoteCarsPage() {
       setStatus("ok");
       setError(null);
       await fetchHealth(signal);
+      if (autoImportRef.current && addedCount > 0) void runImport();
     } catch (e) {
       if (signal?.aborted) return;
       const msg = e instanceof Error ? e.message : "خطا در دریافت";
@@ -183,7 +221,7 @@ export default function RemoteCarsPage() {
       setError(friendly);
       setStatus("error");
     }
-  }, [fetchAll, fetchHealth]);
+  }, [fetchAll, fetchHealth, runImport]);
 
   useEffect(() => {
     if (!polling) return;
@@ -238,11 +276,30 @@ export default function RemoteCarsPage() {
         </span>
         <span className="text-muted">Polling هر {POLL_MS / 1000} ثانیه {polling ? "فعال" : "غیرفعال"}</span>
         {lastSync && <span className="text-faint">آخرین بررسی: {lastSync.toLocaleTimeString("fa-IR")}</span>}
+        {status === "loading" && progress > 0 && <span className="text-faint">{toFa(progress)} ماشین دریافت شد…</span>}
         {(added > 0 || removed > 0) && (
           <span className="text-gold">+{toFa(added)} جدید · −{toFa(removed)} حذف‌شده</span>
         )}
         {error && <span className="text-rose">{error}</span>}
         {health?.authRequired === false && <span className="text-rose">authRequired=false</span>}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface-2 p-3 text-sm">
+        <label className="flex items-center gap-2 text-muted">
+          <input type="checkbox" checked={autoImport} onChange={(e) => setAutoImport(e.target.checked)} className="size-4" />
+          واردسازی خودکار به «خودروها»
+        </label>
+        <Button onClick={() => void runImport(false)} loading={importBusy} disabled={importBusy}>
+          وارد کردن همه به خودروها
+        </Button>
+        <Button variant="outline" onClick={() => void runImport(true)} loading={importBusy} disabled={importBusy}>
+          آزمایشی
+        </Button>
+        {importResult && (
+          <span className="text-muted">
+            آخرین واردسازی: {importResult.created} جدید · {importResult.updated} به‌روزرسانی · {importResult.unchanged} بدون تغییر (کل {importResult.total})
+          </span>
+        )}
       </div>
 
       <div className="relative mb-5 max-w-md">
@@ -251,7 +308,10 @@ export default function RemoteCarsPage() {
       </div>
 
       {status === "loading" && cars.length === 0 && (
-        <div className="grid place-items-center py-24"><Spinner className="size-8" /></div>
+        <div className="grid place-items-center py-24 text-center text-sm text-muted">
+          <Spinner className="size-8" />
+          <p className="mt-3">در حال دریافت از سرور ماشین‌ها… {progress > 0 ? `${toFa(progress)} ماشین` : ""}</p>
+        </div>
       )}
 
       {status === "error" && cars.length === 0 && (

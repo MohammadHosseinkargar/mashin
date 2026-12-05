@@ -4,6 +4,13 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
 /** Base URL of the remote cars API (Windows machine). */
+export type RemoteCar = Record<string, unknown>;
+
+/** Timeout for a single upstream request (the remote API needs ~20ms per car). */
+const UPSTREAM_TIMEOUT_MS = 30_000;
+/** Page size that reliably completes before the timeout (~6s for 250 cars). */
+export const REMOTE_PAGE_SIZE = 250;
+
 export function remoteCarsBase(): string {
   return (process.env.REMOTE_CARS_API_URL || "http://185.215.247.26:3000").replace(/\/+$/, "");
 }
@@ -30,7 +37,7 @@ export async function proxyRemoteCars(req: NextRequest, upstreamPath: string): P
 
   let upstream: Response;
   try {
-    upstream = await fetch(url.toString(), { headers, cache: "no-store", signal: AbortSignal.timeout(12000) });
+    upstream = await fetch(url.toString(), { headers, cache: "no-store", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[remote-cars] fetch failed:", url.toString(), msg);
@@ -53,6 +60,52 @@ export async function proxyRemoteCars(req: NextRequest, upstreamPath: string): P
     return new NextResponse(null, { status: 304, headers: resHeaders });
   }
 
-  const body = await upstream.arrayBuffer();
-  return new NextResponse(body, { status: upstream.status, headers: resHeaders });
+  try {
+    const body = await upstream.arrayBuffer();
+    return new NextResponse(body, { status: upstream.status, headers: resHeaders });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("[remote-cars] body read failed:", url.toString(), msg);
+    return NextResponse.json(
+      { success: false, error: "پاسخ سرور ماشین‌ها کامل دریافت نشد (timeout). لطفاً دوباره تلاش کنید." },
+      { status: 502 }
+    );
+  }
+}
+
+/** Fetch all cars from the remote cars API (server-side), paginating with limit/offset. */
+export async function fetchAllRemoteCars(signal?: AbortSignal): Promise<RemoteCar[]> {
+  const base = remoteCarsBase();
+  const token = remoteCarsToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const PAGE = REMOTE_PAGE_SIZE;
+  const all: RemoteCar[] = [];
+  let offset = 0;
+  while (true) {
+    const url = new URL("/api/cars", base + "/");
+    url.searchParams.set("limit", String(PAGE));
+    url.searchParams.set("offset", String(offset));
+    let res: Response;
+    try {
+      res = await fetch(url.toString(), { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(/abort|timeout/i.test(msg) ? "پاسخی از سرور ماشین‌ها دریافت نشد (timeout)." : `ارتباط با سرور ماشین‌ها برقرار نشد: ${msg}`);
+    }
+    if (!res.ok) {
+      let detail = "";
+      try { const j = await res.json(); detail = j?.error || ""; } catch {}
+      throw new Error(detail || `خطا در دریافت از API ماشین‌ها (HTTP ${res.status})`);
+    }
+    const json = (await res.json()) as { cars?: RemoteCar[]; returned?: number };
+    const items = (json?.cars ?? []) as RemoteCar[];
+    all.push(...items);
+    const returned = Number(json?.returned);
+    const returnedCount = Number.isFinite(returned) ? returned : items.length;
+    if (returnedCount < PAGE || items.length === 0) break;
+    offset += PAGE;
+    if (offset > 10_000_000) break;
+  }
+  return all;
 }
