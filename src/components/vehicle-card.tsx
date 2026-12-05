@@ -3,6 +3,7 @@ import { ArrowLeft, Fuel, Gauge, Settings2 } from "lucide-react";
 import type { ImportFee, Vehicle } from "@/lib/types";
 import { calcPrice } from "@/lib/pricing";
 import { compactToman, FUEL_LABEL, formatAed, STATUS_LABEL, toFa, TRANS_LABEL, toFaPlain } from "@/lib/format";
+import { imageSrc } from "@/lib/image-url";
 import { Badge } from "./ui";
 import { CarArt } from "./car-art";
 import { Tilt } from "./motion";
@@ -15,7 +16,7 @@ export function VehicleCard({ vehicle: v, rate, fees }: { vehicle: Vehicle; rate
       <Link href={`/catalog/${v.id}`} className="group card-surface border-glow relative flex h-full flex-col overflow-hidden rounded-3xl transition-shadow duration-500 hover:shadow-[0_30px_60px_-20px_rgb(0_0_0/.8),0_0_0_1px_rgb(246_189_79/.25)]">
         <div className="relative aspect-[16/10] overflow-hidden">
           {v.images[0] ? (
-            <img src={v.images[0]} alt={`${v.brand} ${v.model}`} loading="lazy" className="size-full object-cover transition-transform duration-700 group-hover:scale-110" />
+            <img src={imageSrc(v.images[0])} alt={`${v.brand} ${v.model}`} loading="lazy" className="size-full object-cover transition-transform duration-700 group-hover:scale-110" />
           ) : (
             <CarArt brand={v.brand} className="size-full" />
           )}

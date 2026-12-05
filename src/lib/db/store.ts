@@ -13,6 +13,8 @@ export interface Stats {
 }
 
 export interface Store {
+  /** بررسی سلامت اتصال دیتابیس (برای health check) */
+  ping?(): Promise<boolean>;
   listVehicles(q?: VehicleQuery): Promise<{ items: Vehicle[]; total: number }>;
   getVehicle(id: string): Promise<Vehicle | null>;
   createVehicle(input: VehicleInput): Promise<Vehicle>;

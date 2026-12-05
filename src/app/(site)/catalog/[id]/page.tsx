@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cache } from "react";
 import { notFound } from "next/navigation";
-import { AlertTriangle, Calendar, CheckCircle2, ChevronLeft, Cog, Fuel, Gauge, MapPin, Palette, Users } from "lucide-react";
+import { AlertTriangle, Calendar, ChevronLeft, Cog, Fuel, Gauge, MapPin, Palette, Users } from "lucide-react";
 import { db, vehicleTitle } from "@/lib/db";
 import { calcPrice } from "@/lib/pricing";
 import { FEE_CURRENCY_LABEL, FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, formatAed, formatDate, formatToman, toFa, toFaPlain } from "@/lib/format";
@@ -13,14 +14,26 @@ import { VehicleCard } from "@/components/vehicle-card";
 import { JsonLd, breadcrumbSchema, vehicleSchema } from "@/components/structured-data";
 import { pageMetadata } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+/** صفحهٔ خودرو ۳۰ ثانیه کش می‌شود؛ تغییرات ادمین با revalidatePath فوری اعمال می‌شوند. */
+export const revalidate = 30;
 type Ctx = { params: Promise<{ id: string }> };
+
+/**
+ * عمداً خالی است: هیچ صفحه‌ای هنگام build پیش‌ساخته نمی‌شود تا build به
+ * دیتابیس وابسته نباشد؛ ولی وجود همین تابع باعث می‌شود مسیر با پارامتر
+ * پویا وارد مسیر ISR شود و هر صفحهٔ خودرو با اولین درخواست ساخته و
+ * ۳۰ ثانیه کش شود (dynamicParams پیش‌فرض true است).
+ */
+export function generateStaticParams() {
+  return [];
+}
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 
-async function load(id: string) {
+/** در یک درخواست، generateMetadata و خود صفحه همین یک نتیجه را می‌خوانند (یک کوئری). */
+const load = cache(async (id: string) => {
   const v = await db.getVehicle(id);
   return v && v.isPublished ? v : null;
-}
+});
 
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
   const v = await load((await params).id);
@@ -104,14 +117,6 @@ export default async function VehiclePage({ params }: Ctx) {
             ))}
           </Stagger>
 
-          {v.features.length > 0 && (
-            <Reveal>
-              <h2 className="mb-4 text-xl font-black">امکانات</h2>
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {v.features.map((f) => (<li key={f} className="flex items-center gap-3 rounded-xl bg-white/4 px-4 py-3 text-sm"><CheckCircle2 className="size-5 shrink-0 text-mint" />{f}</li>))}
-              </ul>
-            </Reveal>
-          )}
         </div>
 
         <aside className="min-w-0 space-y-6 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">

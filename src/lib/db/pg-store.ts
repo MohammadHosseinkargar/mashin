@@ -9,6 +9,7 @@ import type {
 import { emptyAggregate, fillDaily } from "../analytics";
 import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
+import { cached, invalidate } from "../cache";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -120,9 +121,35 @@ CREATE TABLE IF NOT EXISTS seo_pages (
 
 const g = globalThis as unknown as { __pgPool?: Pool; __pgReady?: Promise<void> };
 
+/**
+ * ایندکس‌های لازم برای کوئری‌های پرتکرار عمومی. جدا از SCHEMA اجرا می‌شوند تا
+ * اگر ساخت ایندکس (مثلاً هنگام بالا آمدن هم‌زمان چند instance) خطا داد،
+ * سرویس بالا بیاید و در بوت بعدی دوباره تلاش شود.
+ */
+const INDEXES = `
+CREATE INDEX IF NOT EXISTS idx_vehicles_published_created ON vehicles(created_at DESC) WHERE is_published;
+CREATE INDEX IF NOT EXISTS idx_vehicles_published_year_created ON vehicles(model_year, created_at DESC) WHERE is_published;
+CREATE INDEX IF NOT EXISTS idx_vehicles_published_brand_created ON vehicles(brand, created_at DESC) WHERE is_published;
+CREATE INDEX IF NOT EXISTS idx_vehicles_external_id ON vehicles ((specifications->>'externalId'));
+CREATE INDEX IF NOT EXISTS idx_analytics_human_day ON analytics_events(day) WHERE NOT is_bot AND NOT is_admin;
+CREATE INDEX IF NOT EXISTS idx_analytics_human_occurred ON analytics_events(occurred_at DESC) WHERE NOT is_bot AND NOT is_admin;
+`;
+
+/** حداکثر اتصال هر instance؛ با PG_POOL_MAX قابل تنظیم است (PgBouncer لازم نیست). */
+const POOL_MAX = Number(process.env.PG_POOL_MAX) || 20;
+/** یک کوئری کند نباید کل pool را برای همیشه قفل کند. */
+const STATEMENT_TIMEOUT_MS = Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 10_000;
+
 function pool(): Pool {
   if (!g.__pgPool) {
-    g.__pgPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
+    g.__pgPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: POOL_MAX,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: STATEMENT_TIMEOUT_MS,
+      query_timeout: STATEMENT_TIMEOUT_MS + 5_000,
+    });
     g.__pgPool.on("error", (e) => console.error("[pg] idle client error", e));
   }
   return g.__pgPool;
@@ -131,6 +158,11 @@ function pool(): Pool {
 async function init(): Promise<void> {
   const p = pool();
   await p.query(SCHEMA);
+  try {
+    await p.query(INDEXES);
+  } catch (err) {
+    console.warn("[pg] index setup skipped:", err instanceof Error ? err.message : err);
+  }
   const seeded = await p.query("SELECT 1 FROM app_kv WHERE key = 'seeded'");
   if (seeded.rowCount === 0) {
     await p.query("INSERT INTO exchange_rates (rate, source, is_manual) VALUES (17000, 'مقدار نمونه (دستی)', true)");
@@ -156,7 +188,13 @@ function ready(): Promise<void> {
 
 async function q<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   await ready();
-  return (await pool().query(text, params)).rows as T[];
+  const started = Date.now();
+  try {
+    return (await pool().query(text, params)).rows as T[];
+  } finally {
+    const ms = Date.now() - started;
+    if (ms > 500) console.warn(`[pg] slow query ${ms}ms: ${text.replace(/\s+/g, " ").trim().slice(0, 160)}`);
+  }
 }
 
 /* ---------- mapping ---------- */
@@ -329,23 +367,36 @@ export const pgStore: Store = {
   },
   async createVehicle(input) {
     await ready();
-    return insertVehicle(input);
+    const created = await insertVehicle(input);
+    invalidate("brands:");
+    invalidate("stats:");
+    return created;
+  },
+  async ping() {
+    await q("SELECT 1");
+    return true;
   },
   async updateVehicle(id, patch) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const u = buildUpdate(patch as Record<string, unknown>, VEHICLE_COLUMNS, ", updated_at = NOW()");
     if (!u) return this.getVehicle(id);
     const rows = await q<Row>(`UPDATE vehicles SET ${u.set} WHERE id = $${u.values.length + 1} RETURNING *`, [...u.values, id]);
+    invalidate("brands:");
+    invalidate("stats:");
     return rows[0] ? toVehicle(rows[0]) : null;
   },
   async deleteVehicle(id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
     const rows = await q("DELETE FROM vehicles WHERE id = $1 RETURNING id", [id]);
+    invalidate("brands:");
+    invalidate("stats:");
     return rows.length > 0;
   },
   async listBrands(publishedOnly) {
-    const rows = await q<Row>(`SELECT DISTINCT brand FROM vehicles ${publishedOnly ? "WHERE is_published = true" : ""}`);
-    return rows.map((r) => r.brand as string).sort((a, b) => a.localeCompare(b, "fa"));
+    return cached(`brands:${publishedOnly}`, 60_000, async () => {
+      const rows = await q<Row>(`SELECT DISTINCT brand FROM vehicles ${publishedOnly ? "WHERE is_published = true" : ""}`);
+      return rows.map((r) => r.brand as string).sort((a, b) => a.localeCompare(b, "fa"));
+    });
   },
   async listByExternalIds(ids) {
     if (!ids.length) return [];
@@ -354,26 +405,34 @@ export const pgStore: Store = {
   },
 
   async getRate(): Promise<ExchangeRate> {
-    const rows = await q<Row>("SELECT * FROM exchange_rates ORDER BY last_updated DESC LIMIT 1");
-    const r = rows[0];
-    return r
-      ? { rate: Number(r.rate), source: r.source, isManual: r.is_manual, lastUpdated: iso(r.last_updated) }
-      : { rate: 0, source: "تنظیم نشده", isManual: true, lastUpdated: new Date().toISOString() };
+    // نرخ ارز پرارجاع‌ترین داده‌ی سایت است و در هر بازدید چند بار خوانده می‌شود؛
+    // ۵ ثانیه کش کافی است تا همیشه عملاً «لحظه‌ای» بماند و بار دیتابیس را حذف کند.
+    return cached("rate:current", 5_000, async () => {
+      const rows = await q<Row>("SELECT * FROM exchange_rates ORDER BY last_updated DESC LIMIT 1");
+      const r = rows[0];
+      return r
+        ? { rate: Number(r.rate), source: r.source, isManual: r.is_manual, lastUpdated: iso(r.last_updated) }
+        : { rate: 0, source: "تنظیم نشده", isManual: true, lastUpdated: new Date().toISOString() };
+    });
   },
   async setRate(rate, source, isManual) {
     const rows = await q<Row>("INSERT INTO exchange_rates (rate, source, is_manual) VALUES ($1,$2,$3) RETURNING *", [rate, source, isManual]);
+    invalidate("rate:");
     const r = rows[0];
     return { rate: Number(r.rate), source: r.source, isManual: r.is_manual, lastUpdated: iso(r.last_updated) };
   },
 
   async listFees() {
-    return (await q<Row>("SELECT * FROM import_fees ORDER BY created_at ASC")).map(toFee);
+    return cached("fees:all", 60_000, async () =>
+      (await q<Row>("SELECT * FROM import_fees ORDER BY created_at ASC")).map(toFee),
+    );
   },
   async createFee(f: ImportFeeInput) {
     const rows = await q<Row>(
       "INSERT INTO import_fees (name,type,value,currency,is_enabled,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *",
       [f.name, f.type, f.value, f.currency, f.isEnabled, f.description],
     );
+    invalidate("fees:");
     return toFee(rows[0]);
   },
   async updateFee(id, patch) {
@@ -381,11 +440,14 @@ export const pgStore: Store = {
     const u = buildUpdate(patch as Record<string, unknown>, FEE_COLUMNS);
     if (!u) return (await this.listFees()).find((f) => f.id === id) ?? null;
     const rows = await q<Row>(`UPDATE import_fees SET ${u.set} WHERE id = $${u.values.length + 1} RETURNING *`, [...u.values, id]);
+    invalidate("fees:");
     return rows[0] ? toFee(rows[0]) : null;
   },
   async deleteFee(id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-    return (await q("DELETE FROM import_fees WHERE id = $1 RETURNING id", [id])).length > 0;
+    const done = (await q("DELETE FROM import_fees WHERE id = $1 RETURNING id", [id])).length > 0;
+    invalidate("fees:");
+    return done;
   },
 
   async listRequests() {
@@ -397,24 +459,29 @@ export const pgStore: Store = {
       "INSERT INTO consultation_requests (name, phone, vehicle_id, vehicle_title, message) VALUES ($1,$2,$3,$4,$5) RETURNING *",
       [input.name, input.phone, vehicle?.id ?? null, vehicle ? vehicleTitle(vehicle) : null, input.message ?? ""],
     );
+    invalidate("stats:");
     return toRequest(rows[0]);
   },
   async updateRequestStatus(id, status: RequestStatus) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const rows = await q<Row>("UPDATE consultation_requests SET status = $1 WHERE id = $2 RETURNING *", [status, id]);
+    invalidate("stats:");
     return rows[0] ? toRequest(rows[0]) : null;
   },
   async deleteRequest(id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-    return (await q("DELETE FROM consultation_requests WHERE id = $1 RETURNING id", [id])).length > 0;
+    const done = (await q("DELETE FROM consultation_requests WHERE id = $1 RETURNING id", [id])).length > 0;
+    invalidate("stats:");
+    return done;
   },
 
   async getSettings(): Promise<SiteSettings> {
-    return getKv("settings", { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() });
+    return cached("settings:site", 60_000, () => getKv("settings", { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() }));
   },
   async saveSettings(patch) {
     const merged = { ...(await this.getSettings()), ...patch, updatedAt: new Date().toISOString() };
     await setKv("settings", merged);
+    invalidate("settings:");
     return merged;
   },
 
@@ -485,13 +552,17 @@ export const pgStore: Store = {
   },
 
   async stats() {
-    const rows = await q<Row>(`SELECT
-      (SELECT COUNT(*)::int FROM vehicles) AS vehicles,
-      (SELECT COUNT(*)::int FROM vehicles WHERE is_published) AS published,
-      (SELECT COUNT(*)::int FROM consultation_requests) AS requests,
-      (SELECT COUNT(*)::int FROM consultation_requests WHERE status = 'pending') AS pending`);
-    const r = rows[0];
-    return { vehicles: r.vehicles, published: r.published, requests: r.requests, pendingRequests: r.pending };
+    // آمار صفحهٔ اصلی لازم نیست دقیق تا ثانیه باشد؛ ۳۰ ثانیه کفایت می‌کند و
+    // چهار شمارش سنگین را از مسیر هر بازدید حذف می‌کند.
+    return cached("stats:site", 30_000, async () => {
+      const rows = await q<Row>(`SELECT
+        (SELECT COUNT(*)::int FROM vehicles) AS vehicles,
+        (SELECT COUNT(*)::int FROM vehicles WHERE is_published) AS published,
+        (SELECT COUNT(*)::int FROM consultation_requests) AS requests,
+        (SELECT COUNT(*)::int FROM consultation_requests WHERE status = 'pending') AS pending`);
+      const r = rows[0];
+      return { vehicles: r.vehicles, published: r.published, requests: r.requests, pendingRequests: r.pending };
+    });
   },
 
   /* ---------- آمار بازدید ---------- */
@@ -611,8 +682,10 @@ export const pgStore: Store = {
     return rows.map(toSeoPage);
   },
   async getSeoPage(path) {
-    const rows = await q<Row>("SELECT * FROM seo_pages WHERE path = $1", [path]);
-    return rows[0] ? toSeoPage(rows[0]) : null;
+    return cached(`seo:page:${path}`, 60_000, async () => {
+      const rows = await q<Row>("SELECT * FROM seo_pages WHERE path = $1", [path]);
+      return rows[0] ? toSeoPage(rows[0]) : null;
+    });
   },
   async saveSeoPage(input: SeoPageInput) {
     const rows = await q<Row>(
@@ -624,10 +697,13 @@ export const pgStore: Store = {
        RETURNING *`,
       [input.path, input.title, input.description, input.keywords, input.ogImage, input.canonical, input.noindex],
     );
+    invalidate("seo:");
     return toSeoPage(rows[0]);
   },
   async deleteSeoPage(path) {
-    return (await q("DELETE FROM seo_pages WHERE path = $1 RETURNING path", [path])).length > 0;
+    const done = (await q("DELETE FROM seo_pages WHERE path = $1 RETURNING path", [path])).length > 0;
+    invalidate("seo:");
+    return done;
   },
 
   async getSeoIntegrations(): Promise<SeoIntegrations> {

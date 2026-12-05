@@ -1,7 +1,8 @@
 import type { MetadataRoute } from "next";
 import { db } from "@/lib/db";
 
-export const dynamic = "force-dynamic";
+/** نقشهٔ سایت نیازی به تازگی ثانیه‌ای ندارد؛ یک ساعت کش کافی است. */
+export const revalidate = 3600;
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://trnm-east.ir").replace(/\/$/, "");
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

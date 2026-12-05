@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { fail, ok, route } from "@/lib/api";
 import { MANAGED_PAGES } from "@/lib/seo-defaults";
 import { resolveRange } from "@/lib/analytics";
+import { revalidatePublicPages } from "@/lib/revalidate";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export const PUT = route(
   async (req) => {
     const input = pageSchema.parse(await req.json());
     const saved = await db.saveSeoPage({ ...input, path: normalizePath(input.path) });
+    revalidatePublicPages();
     return ok(saved);
   },
   { admin: true },
@@ -61,6 +63,7 @@ export const DELETE = route(
     if (!path) return fail("مسیر صفحه مشخص نیست.", 400);
     const removed = await db.deleteSeoPage(path);
     if (!removed) return fail("تنظیم اختصاصی برای این مسیر ذخیره نشده است.", 404);
+    revalidatePublicPages();
     return ok({ path });
   },
   { admin: true },

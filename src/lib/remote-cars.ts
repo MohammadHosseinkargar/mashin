@@ -73,31 +73,47 @@ export async function proxyRemoteCars(req: NextRequest, upstreamPath: string): P
   }
 }
 
+export interface RemoteCarsFetchResult {
+  cars: RemoteCar[];
+  /** ETag فید؛ برای درخواست بعدی با If-None-Match */
+  etag: string | null;
+  /** فید از آخرین اجرا تغییری نکرده است (304) */
+  notModified: boolean;
+}
+
 /** Fetch all cars from the remote cars API (server-side), paginating with limit/offset. */
-export async function fetchAllRemoteCars(signal?: AbortSignal): Promise<RemoteCar[]> {
+export async function fetchAllRemoteCars(
+  options: { etag?: string | null; signal?: AbortSignal } = {}
+): Promise<RemoteCarsFetchResult> {
   const base = remoteCarsBase();
   const token = remoteCarsToken();
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
   const PAGE = REMOTE_PAGE_SIZE;
   const all: RemoteCar[] = [];
   let offset = 0;
+  let etag: string | null = null;
   while (true) {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (offset === 0 && options.etag) headers["If-None-Match"] = options.etag;
     const url = new URL("/api/cars", base + "/");
     url.searchParams.set("limit", String(PAGE));
     url.searchParams.set("offset", String(offset));
     let res: Response;
     try {
-      res = await fetch(url.toString(), { headers, cache: "no-store", signal: signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+      res = await fetch(url.toString(), { headers, cache: "no-store", signal: options.signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(/abort|timeout/i.test(msg) ? "پاسخی از سرور ماشین‌ها دریافت نشد (timeout)." : `ارتباط با سرور ماشین‌ها برقرار نشد: ${msg}`);
+    }
+    if (res.status === 304) {
+      return { cars: [], etag: options.etag ?? null, notModified: true };
     }
     if (!res.ok) {
       let detail = "";
       try { const j = await res.json(); detail = j?.error || ""; } catch {}
       throw new Error(detail || `خطا در دریافت از API ماشین‌ها (HTTP ${res.status})`);
     }
+    if (offset === 0) etag = res.headers.get("etag");
     const json = (await res.json()) as { cars?: RemoteCar[]; returned?: number };
     const items = (json?.cars ?? []) as RemoteCar[];
     all.push(...items);
@@ -107,5 +123,5 @@ export async function fetchAllRemoteCars(signal?: AbortSignal): Promise<RemoteCa
     offset += PAGE;
     if (offset > 10_000_000) break;
   }
-  return all;
+  return { cars: all, etag, notModified: false };
 }

@@ -8,7 +8,10 @@ import { FEE_CURRENCY_LABEL, compactToman, formatAed, formatDate, formatToman, t
 
 export interface LiveRate { rate: number; lastUpdated: string }
 
-const POLL_MS = 20_000;
+/** هر تب باز هر ۶۰ ثانیه؛ ۲۰ ثانیه برای «نرخ ارز» بیش از حد لازم بود و
+ * در تعداد کاربر زیاد هزاران درخواست تکراری تولید می‌کرد. برگشتن به تب،
+ * فوکوس و آنلاین‌شدن، فوراً نرخ را تازه می‌کند تا حس لحظه‌ای حفظ شود. */
+const POLL_MS = 60_000;
 const RateCtx = createContext<LiveRate>({ rate: 0, lastUpdated: "" });
 
 /** نرخ فعلی درهم؛ با بازه‌ی ۲۰ ثانیه، با برگشتن به تب و با برگشتن اینترنت خودبه‌خود به‌روز می‌شود. */
@@ -27,7 +30,8 @@ export function RateProvider({ initial, children }: { initial: LiveRate; childre
       const ctrl = new AbortController();
       inFlight.current = ctrl;
       try {
-        const res = await fetch("/api/exchange-rate", { cache: "no-store", signal: ctrl.signal });
+        // بدون no-store تا کش کوتاه مرورگر/لبه هم قابل استفاده باشد.
+        const res = await fetch("/api/exchange-rate", { signal: ctrl.signal });
         const body = (await res.json()) as { success?: boolean; data?: { rate?: number; lastUpdated?: string } };
         const rate = body.data?.rate;
         if (body.success && typeof rate === "number" && rate > 0) {

@@ -2,6 +2,8 @@ import "server-only";
 import { db } from "./db";
 import { rateIntervalMs, refreshRate } from "./rate-service";
 import { runSync } from "./importer";
+import { jobsLeader } from "./leader";
+import { syncRemoteCars } from "./remote-cars-import";
 
 const g = globalThis as unknown as { __jobsStarted?: boolean };
 const num = (name: string, fallback: number, min: number, max: number) => {
@@ -10,11 +12,20 @@ const num = (name: string, fallback: number, min: number, max: number) => {
 };
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** حلقه‌ی خودتنظیم: بعد از تمام شدن هر اجرا، فاصله‌ی بعدی را خودِ تابع تعیین می‌کند (هیچ‌وقت دو اجرای هم‌زمان نداریم). */
+/**
+ * حلقه‌ی خودتنظیم: بعد از تمام شدن هر اجرا، فاصله‌ی بعدی را خودِ تابع تعیین می‌کند
+ * (هیچ‌وقت دو اجرای هم‌زمان نداریم). فقط instance «رهبر» کار را اجرا می‌کند؛
+ * بقیه هر ۱۵ ثانیه وضعیت رهبری را دوباره بررسی می‌کنند تا با افتادن رهبر،
+ * یکی از آن‌ها کار را ادامه دهد.
+ */
 function loop(name: string, firstDelayMs: number, step: () => Promise<number>) {
   const tick = async () => {
     let next = 60_000;
-    try { next = await step(); } catch (e) { console.error(`[jobs:${name}]`, msg(e)); }
+    if (!jobsLeader.isLeader()) {
+      next = 15_000;
+    } else {
+      try { next = await step(); } catch (e) { console.error(`[jobs:${name}]`, msg(e)); }
+    }
     setTimeout(tick, next).unref();
   };
   setTimeout(tick, firstDelayMs).unref();
@@ -81,11 +92,45 @@ function startSyncLoop() {
   });
 }
 
+/**
+ * واردسازی خودکار ماشین‌های API راه دور (بدون نیاز به بازکردن صفحه‌ی پنل).
+ * پیش‌فرض هر ۶۰ دقیقه؛ خاموش‌کردن: REMOTE_CARS_AUTO_SYNC=false
+ * رکورد تکراری ساخته نمی‌شود (کلید: specifications.externalId) و اگر فید تغییر نکرده باشد با ETag رد می‌شود.
+ */
+function startRemoteCarsLoop() {
+  if (process.env.REMOTE_CARS_AUTO_SYNC?.trim().toLowerCase() === "false") {
+    console.log("[jobs:remote-cars] همگام‌سازی خودکار ماشین‌های API خاموش است (REMOTE_CARS_AUTO_SYNC=false).");
+    return;
+  }
+  const everyMs = num("REMOTE_CARS_SYNC_EVERY_MINUTES", 60, 5, 1440) * 60_000;
+  loop("remote-cars", 45_000, async () => {
+    try {
+      const r = await syncRemoteCars();
+      if (r.notModified) {
+        console.log("[jobs:remote-cars] فید ماشین‌ها تغییری نکرد؛ رد شد.");
+      } else if (r.created || r.updated || r.failed) {
+        console.log(
+          `[jobs:remote-cars] ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر، ${r.failed} خطا (از ${r.total})`
+        );
+        if (r.errors.length) console.warn("[jobs:remote-cars] نمونهٔ خطاها:", r.errors.join(" | "));
+      }
+    } catch (e) {
+      console.error("[jobs:remote-cars]", msg(e));
+      return 10 * 60_000;
+    }
+    return everyMs;
+  });
+  console.log(`[jobs:remote-cars] واردسازی خودکار ماشین‌های API هر ${Math.round(everyMs / 60_000)} دقیقه فعال شد.`);
+}
+
 export function startBackgroundJobs() {
   if (g.__jobsStarted) return;
   g.__jobsStarted = true;
+  // با چند instance، فقط یکی از آن‌ها کارهای پس‌زمینه را اجرا می‌کند.
+  jobsLeader.start();
   startRateLoop();
   console.log(`[jobs] به‌روزرسانی نرخ درهم هر ${Math.round(rateIntervalMs() / 1000)} ثانیه فعال شد.`);
+  startRemoteCarsLoop();
   if (process.env.AUTO_SYNC?.trim().toLowerCase() === "true") {
     startSyncLoop();
     console.log("[jobs] همگام‌سازی خودکار آگهی‌ها (سمت سرور) فعال شد.");

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE = "trnm-site-v1";
+const CACHE = "garaj-site-v4";
 const STATIC = [
   "/",
   "/catalog",
@@ -9,6 +9,8 @@ const STATIC = [
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
+  "/apple-touch-icon.png",
+  "/favicon-64.png",
 ];
 
 async function cacheOk(response: Response): Promise<Response> {

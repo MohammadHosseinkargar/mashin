@@ -329,10 +329,41 @@ log "سایت روی پورت داخلی $APP_PORT پاسخ می‌دهد."
 
 # ---------------------------- ۷) nginx --------------------------------------
 step "پیکربندی nginx"
+NGINX_TUNING="/etc/nginx/conf.d/garage-tuning.conf"
+
+#
+# تنظیمات سطح http: کش لبه، محدودیت نرخ و upstream با keepalive.
+# چرا: بدون کش، هر بازدید به Node می‌رسد؛ بدون محدودیت نرخ، یک IP می‌تواند
+# کل ظرفیت را مصرف کند؛ و بدون keepalive برای هر درخواست یک اتصال TCP جدید باز می‌شود.
+write_nginx_tuning() {
+  install -d -o www-data -g www-data -m 700 /var/cache/nginx/garage
+  cat > "$NGINX_TUNING" <<EOF
+# ساخته‌شده توسط deploy/install-ubuntu24.sh
+proxy_cache_path /var/cache/nginx/garage levels=1:2 keys_zone=garage_cache:32m max_size=512m inactive=15m use_temp_path=off;
+
+limit_req_zone \$binary_remote_addr zone=garage_pub:20m rate=40r/s;
+limit_req_zone \$binary_remote_addr zone=garage_api:10m rate=15r/s;
+limit_req_zone \$binary_remote_addr zone=garage_img:10m rate=80r/s;
+limit_conn_zone \$binary_remote_addr zone=garage_conn:10m;
+
+# درخواست‌های ادمین هرگز از کش سرو نشوند
+map \$http_cookie \$garage_skip_cache {
+    default 0;
+    ~*admin_session 1;
+}
+
+upstream garage_backend {
+    server 127.0.0.1:$APP_PORT;
+    keepalive 32;
+}
+EOF
+}
+
 # بدنه‌ی مشترک هر دو حالت (HTTP و HTTPS)
 write_nginx_proxy() {
   cat <<EOF
     client_max_body_size 32m;
+    client_body_timeout 30s;
 
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options SAMEORIGIN always;
@@ -344,19 +375,136 @@ write_nginx_proxy() {
     gzip_min_length 1024;
     gzip_types text/plain text/css text/xml application/javascript application/json application/xml image/svg+xml;
 
-    location / {
-        proxy_pass http://127.0.0.1:$APP_PORT;
+    # فایل‌های build نکست: تغییرناپذیر، بدون عبور از محدودیت نرخ
+    location /_next/static/ {
+        proxy_pass http://garage_backend;
         proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        expires 1y;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options nosniff always;
+        access_log off;
+    }
+
+    # health check برای Load Balancer / مانیتورینگ
+    location = /api/health {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_cache off;
+        access_log off;
+    }
+
+    # نرخ ارز برای همه یکسان است: کش ۱۰ ثانیه‌ای لبه
+    location = /api/exchange-rate {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_cache garage_cache;
+        proxy_cache_key "rate";
+        proxy_cache_valid 200 10s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        limit_req zone=garage_api burst=40 nodelay;
+        add_header X-Cache-Status \$upstream_cache_status always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # تصاویر خودروها: کش طولانی لبه (اولین درخواست از Node، بعد از آن از دیسک)
+    location /api/img {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_cache garage_cache;
+        proxy_cache_key "\$scheme\$request_method\$host\$request_uri";
+        proxy_cache_valid 200 7d;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        limit_req zone=garage_img burst=120 nodelay;
+        add_header X-Cache-Status \$upstream_cache_status always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # فایل‌های آپلودی مستقیماً از دیسک (بدون مصرف RAM/CPU نود)
+    location /uploads/ {
+        alias $APP_DIR/.data/uploads/;
+        try_files \$uri =404;
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+        add_header X-Content-Type-Options nosniff always;
+        access_log off;
+    }
+
+    # پنل مدیریت: هرگز کش نشود (شامل خود /admin بدون اسلش انتهایی)
+    location = /admin {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_cache off;
+    }
+
+    location /admin/ {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_cache off;
+    }
+
+    # بقیه‌ی APIها: بدون کش، با محدودیت نرخ
+    location /api/ {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_cache off;
+        limit_req zone=garage_api burst=40 nodelay;
+    }
+
+    location / {
+        proxy_pass http://garage_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_set_header X-Forwarded-Host \$host;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
-        proxy_connect_timeout 15s;
+        proxy_read_timeout 90s;
+        proxy_send_timeout 90s;
+        proxy_connect_timeout 10s;
+
+        # micro-cache ۵ ثانیه‌ای صفحات عمومی: ترافیک انفجاری را جذب می‌کند
+        proxy_cache garage_cache;
+        proxy_cache_key "\$scheme\$request_method\$host\$request_uri";
+        proxy_cache_valid 200 5s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_revalidate on;
+        proxy_cache_bypass \$garage_skip_cache;
+        proxy_no_cache \$garage_skip_cache;
+
+        limit_req zone=garage_pub burst=80 nodelay;
+        limit_conn garage_conn 40;
+        add_header X-Cache-Status \$upstream_cache_status always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
     }
 EOF
 }
@@ -402,6 +550,7 @@ write_nginx_ssl() {
   } > "$NGINX_SITE"
 }
 
+write_nginx_tuning
 write_nginx_http_only
 rm -f /etc/nginx/sites-enabled/default
 ln -sf "$NGINX_SITE" /etc/nginx/sites-enabled/garage.conf
@@ -454,7 +603,30 @@ if [ -n "$DOMAIN" ] && [ "$SKIP_SSL" -eq 0 ]; then
   fi
 fi
 
+# ---------------------------- ۱۰) پشتیبان‌گیری روزانه ------------------------
+step "پشتیبان‌گیری روزانه از دیتابیس"
+BACKUP_SCRIPT="/usr/local/bin/garage-backup.sh"
+install -d -m 700 /var/backups/garage
+cat > "$BACKUP_SCRIPT" <<EOF
+#!/bin/sh
+# ساخته‌شده توسط deploy/install-ubuntu24.sh — پشتیبان فشرده‌ی روزانه، نگه‌داری ۷ روز
+set -eu
+set -a
+. "$ENV_FILE"
+set +a
+STAMP=\$(date +%Y%m%d-%H%M%S)
+OUT="/var/backups/garage/garage-\$STAMP.sql.gz"
+pg_dump "\$DATABASE_URL" | gzip -9 > "\$OUT"
+find /var/backups/garage -name 'garage-*.sql.gz' -mtime +7 -delete
+echo "backup ok: \$OUT (\$(du -h "\$OUT" | cut -f1))"
+EOF
+chmod 700 "$BACKUP_SCRIPT"
+printf '15 3 * * * root %s >> /var/log/garage-backup.log 2>&1\n' "$BACKUP_SCRIPT" > /etc/cron.d/garage-backup
+chmod 644 /etc/cron.d/garage-backup
+log "پشتیبان روزانه تنظیم شد (۰۳:۱۵، نگه‌داری ۷ روز، مسیر /var/backups/garage)."
+
 # ---------------------------- پایان ----------------------------------------
+printf '\n   پشتیبان‌گیری : /usr/local/bin/garage-backup.sh (cron روزانه ۰۳:۱۵)\n'
 printf '\n%s✅ نصب کامل شد%s\n' "$C_OK" "$C_OFF"
 printf '   آدرس سایت      : %s\n' "$SITE_URL"
 printf '   پنل مدیریت     : %s/admin\n' "$SITE_URL"

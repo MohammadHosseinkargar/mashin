@@ -9,8 +9,12 @@ import { ConsultForm } from "@/components/consult-form";
 import { pageMetadata } from "@/lib/seo";
 import { managedPageDefaults } from "@/lib/seo-defaults";
 
-/** نرخ درهم و آمار باید در هر درخواست تازه خوانده شوند؛ نه اینکه صفحه در build منجمد شود. */
-export const dynamic = "force-dynamic";
+/**
+ * با ISR، صفحه هر ۳۰ ثانیه یک‌بار دوباره ساخته می‌شود و بازدیدهای بعدی HTML
+ * آماده می‌گیرند؛ به‌جای رندر کامل SSR در هر بازدید. نرخ ارز سمت کاربر با
+ * polling کوتاه به‌روز می‌شود و تغییرات ادمین با revalidatePath فوری دیده می‌شود.
+ */
+export const revalidate = 30;
 
 export async function generateMetadata() {
   return pageMetadata("/", managedPageDefaults("/")!);

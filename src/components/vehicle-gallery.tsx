@@ -4,12 +4,15 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Expand } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/format";
+import { imageList } from "@/lib/image-url";
 import { CarArt } from "./car-art";
 import { Modal } from "./ui";
 
-export function VehicleGallery({ images, brand, title }: { images: string[]; brand: string; title: string }) {
+export function VehicleGallery({ images: imagesProp, brand, title }: { images: string[]; brand: string; title: string }) {
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState(false);
+  // تصاویر خارجی از دامنه‌ی خودمان سرو می‌شوند (نگاه کنید به @/lib/image-url)
+  const images = imageList(imagesProp);
   const has = images.length > 0;
   const go = (d: number) => setI((x) => (x + d + images.length) % images.length);
 

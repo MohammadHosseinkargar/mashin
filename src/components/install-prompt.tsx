@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Download, Smartphone, X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { Button } from "./ui";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -11,6 +11,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISS_KEY = "pwa-install-dismissed";
+const APP_ICON_ALT = "آیکون برنامه";
 
 /** ثبت service worker (فقط production) و نمایش بنر نصب وقتی مرورگر واقعاً از نصب پشتیبانی می‌کند. */
 export function InstallPrompt() {
@@ -52,7 +53,7 @@ export function InstallPrompt() {
           className="fixed inset-x-3 z-[60] bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+0.75rem)] md:inset-x-auto md:bottom-6 md:end-6 md:w-80"
         >
           <div className="flex items-center gap-3 rounded-2xl border border-line-strong bg-surface-2/95 p-3 shadow-2xl shadow-black/50 backdrop-blur-xl">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mint/15 text-mint"><Smartphone className="size-5" /></span>
+            <img src="/icon-192.png" alt={APP_ICON_ALT} width={40} height={40} className="size-10 shrink-0 rounded-xl object-contain" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">نصب برنامه روی گوشی</p>
               <p className="text-xs text-muted">دسترسی سریع‌تر، حتی با اینترنت ضعیف.</p>

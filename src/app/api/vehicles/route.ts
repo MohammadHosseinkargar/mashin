@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { isAdmin, ok, route } from "@/lib/api";
+import { revalidatePublicPages } from "@/lib/revalidate";
 import { vehicleSchema } from "@/lib/validators";
 import type { VehicleQuery } from "@/lib/types";
 
@@ -28,7 +29,9 @@ export const GET = route(async (req) => {
 
 export const POST = route(async (req) => {
   const input = vehicleSchema.parse(await req.json());
-  return ok(await db.createVehicle(input), 201);
+  const vehicle = await db.createVehicle(input);
+  revalidatePublicPages();
+  return ok(vehicle, 201);
 }, { admin: true });
 
 export const dynamic = "force-dynamic";

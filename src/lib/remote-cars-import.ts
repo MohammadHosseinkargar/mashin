@@ -1,10 +1,15 @@
 import "server-only";
 
 import { db } from "@/lib/db";
-import { remoteCarsBase, remoteCarsToken, fetchAllRemoteCars } from "@/lib/remote-cars";
+import { fetchAllRemoteCars } from "@/lib/remote-cars";
 import type { VehicleInput } from "@/lib/types";
 
 const SOURCE = "remote-cars-api";
+
+/** سقف ستون‌های دیتابیس: brand = VARCHAR(100) و model = VARCHAR(200). */
+const BRAND_MAX = 100;
+const MODEL_MAX = 200;
+const CHUNK = 4;
 
 type RemoteCar = Record<string, unknown>;
 
@@ -18,6 +23,39 @@ function num(v: unknown): number {
 function str(v: unknown): string {
   if (v === null || v === undefined) return "";
   return String(v).trim();
+}
+
+/**
+ * متن تک‌خطی و محدودشده به سقف ستون؛ علت خطای
+ * «value too long for type character varying(200)» همین سرریز model بود.
+ */
+function clampText(v: unknown, max: number): string {
+  const s = str(v).replace(/\s+/g, " ");
+  return s.length > max ? s.slice(0, max).trimEnd() : s;
+}
+
+/**
+ * فید راه دور امکانات را به‌صورت متن می‌فرستد اما بعضی آگهی‌ها با «[object Object]»
+ * و شناسه‌های خالی عددی می‌آیند؛ همان چیزی که در صفحه‌ی خودرو به‌صورت «امکانات
+ * [object Object] ۵۰ ۷۰ ...» دیده می‌شد. فقط نام‌های خوانا نگه داشته می‌شوند.
+ */
+function cleanFeatures(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const raw of value) {
+    const text = str(raw).replace(/\s+/g, " ").trim();
+    if (!text || text === "[object Object]" || /^\d+$/.test(text)) continue;
+    const item = text.length > 120 ? text.slice(0, 120).trimEnd() : text;
+    if (!out.includes(item)) out.push(item);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+/** اولین عدد داخل مقدار متنی؛ «4 Doors» → 4 و «2500 cc» → 2500 */
+function firstNumber(v: unknown): number {
+  const m = /\d+(?:\.\d+)?/.exec(str(v).replace(/[,٬]/g, ""));
+  return m ? Number(m[0]) : 0;
 }
 
 function carId(c: RemoteCar): string {
@@ -43,33 +81,39 @@ function mapTransmission(v: unknown): "manual" | "automatic" {
 }
 
 function engineCc(c: RemoteCar): number {
-  const direct = num(c.engineCapacity ?? c.engineCc ?? c.engine_cc ?? c.engine);
-  if (direct > 20) return Math.round(direct);
-  if (direct > 0 && direct <= 20) return Math.round(direct * 1000);
-  // try from title/specs
-  const title = str(c.title);
-  const m = /\b(\d{1,2}(?:\.\d+)?)\s*L\b/i.exec(title);
-  if (m) {
-    const liters = Number(m[1]);
-    if (liters > 0) return Math.round(liters * 1000);
+  for (const key of ["engineCapacity", "engineCc", "engine_cc", "engineSizeCc", "engineSize"]) {
+    const v = firstNumber(c[key]);
+    if (v >= 500 && v <= 8000) return Math.round(v);
+    if (v > 0 && v < 20) return Math.round(v * 1000);
   }
+  const text = `${str(c.title)} ${str(c.trim)}`;
+  const cc = /\b(\d{3,4})\s*cc\b/i.exec(text);
+  if (cc) {
+    const v = Number(cc[1]);
+    if (v >= 500 && v <= 8000) return v;
+  }
+  const liters = /\b(\d(?:\.\d)?)\s*l\b/i.exec(text);
+  if (liters) return Math.round(Number(liters[1]) * 1000);
   return 0;
 }
 
 function toVehicle(c: RemoteCar): VehicleInput {
-  const brand = str(c.brand || c.make || c.manufacturer || c.car_make) || "Unknown";
+  const brand = clampText(c.brand || c.make || c.manufacturer || c.car_make, BRAND_MAX) || "Unknown";
   const modelRaw = str(c.model || c.car_model);
-  const trim = str(c.trim);
-  const model = trim ? `${modelRaw} ${trim}`.trim() : (modelRaw || str(c.title) || "Unknown");
-  const yearRaw = num(c.year ?? c.modelYear ?? c.model_year ?? c.yearModel ?? c.car_year);
+  const trim = str(c.trim || c.trimName);
+  // در این فید، model خودش عنوان کامل آگهی است؛ originalModel نام تمیز مدل است.
+  let modelText = str(c.originalModel) || modelRaw || str(c.title) || "Unknown";
+  if (trim && !modelText.toLowerCase().includes(trim.toLowerCase())) modelText = `${modelText} ${trim}`;
+  const model = clampText(modelText, MODEL_MAX) || "Unknown";
+
+  const yearRaw = num(c.year ?? c.yearNumber ?? c.modelYear ?? c.model_year ?? c.yearModel ?? c.car_year);
   const currentYear = new Date().getFullYear();
   const modelYear = yearRaw > 0 ? Math.min(currentYear + 2, Math.max(1950, Math.round(yearRaw))) : currentYear;
   const price = num(c.price ?? c.priceAed ?? c.price_aed ?? c.aedPrice ?? c.aed_price);
   const aedPrice = price > 0 ? price : 1;
-  const mileageRaw = num(c.mileage ?? c.km ?? c.mileageKm ?? c.mileage_km);
-  const mileage = Math.max(0, Math.round(mileageRaw));
+  const mileage = Math.max(0, Math.round(num(c.mileage ?? c.km ?? c.mileageKm ?? c.mileage_km)));
   const fuelType = mapFuel(c.fuel ?? c.fuelType ?? c.fuel_type);
-  const transmission = mapTransmission(c.transmission ?? c.gearbox ?? c.transmissionType ?? c.transmission_type);
+  const transmission = mapTransmission(c.transmission ?? c.gearBox ?? c.transmissionType ?? c.transmission_type);
   const imagesRaw = Array.isArray(c.images) ? c.images : (c.image ? [c.image] : []);
   const images = imagesRaw
     .map((x) => str(x))
@@ -81,17 +125,18 @@ function toVehicle(c: RemoteCar): VehicleInput {
   const url = str(c.url ?? c.link ?? c.sourceUrl ?? c.source_url);
   const sold = Boolean(c.sold) || str(c.status).toLowerCase() === "sold";
   const status: VehicleInput["status"] = sold ? "unavailable" : "available";
-  const seats = num(c.seats ?? c.capacity ?? c.seat_count ?? c.seatCount);
-  const doors = num(c.doors ?? c.door_count ?? c.doorCount);
+  const seats = firstNumber(c.seats ?? c.noOfSeats ?? c.capacity ?? c.seat_count ?? c.seatCount);
+  const doors = firstNumber(c.doors ?? c.door_count ?? c.doorCount);
   const gcc = c.gcc ?? c.gccSpec ?? c.gcc_spec ?? c.regionalSpec ?? c.regional_spec;
   const phone = str(c.phone ?? c.phoneNormalized ?? c.phone_normalized);
   const mapUrl = str(c.map_url ?? c.mapUrl ?? c.map_url);
+  const cc = engineCc(c);
 
   const descriptionParts: string[] = [];
   if (str(c.description)) descriptionParts.push(str(c.description));
   else {
     descriptionParts.push(
-      `${brand} ${model} مدل ${modelYear}${location ? ` از ${location} امارات` : ""}؛ کارکرد ${mileage.toLocaleString("en-US")} کیلومتر، ${fuelType === "electric" ? "برقی" : fuelType}، دندهٔ ${transmission === "automatic" ? "اتوماتیک" : "دستی"}${gcc ? "، اسپک GCC" : ""}${engineCc(c) ? `، حجم موتور ${engineCc(c)} سی‌سی` : ""}.`
+      `${brand} ${model} مدل ${modelYear}${location ? ` از ${location} امارات` : ""}؛ کارکرد ${mileage.toLocaleString("en-US")} کیلومتر، ${fuelType === "electric" ? "برقی" : fuelType}، دندهٔ ${transmission === "automatic" ? "اتوماتیک" : "دستی"}${gcc ? "، اسپک GCC" : ""}${cc ? `، حجم موتور ${cc} سی‌سی` : ""}.`
     );
     if (bodyType) descriptionParts.push(`نوع بدنه: ${bodyType}.`);
     if (color) descriptionParts.push(`رنگ: ${color}.`);
@@ -117,7 +162,7 @@ function toVehicle(c: RemoteCar): VehicleInput {
   if (mapUrl) specifications.mapUrl = mapUrl;
   if (c.updatedAt) specifications.updatedAt = str(c.updatedAt);
 
-  const features: string[] = Array.isArray(c.features) ? c.features.map((x) => str(x)).filter(Boolean) : [];
+  const features = cleanFeatures(c.features);
 
   return {
     brand,
@@ -127,7 +172,7 @@ function toVehicle(c: RemoteCar): VehicleInput {
     images,
     specifications,
     mileage,
-    engineCapacity: engineCc(c),
+    engineCapacity: cc,
     fuelType,
     transmission,
     features,
@@ -137,7 +182,37 @@ function toVehicle(c: RemoteCar): VehicleInput {
   };
 }
 
-function needsUpdate(v: { brand: string; model: string; modelYear: number; aedPrice: number; mileage: number; engineCapacity: number; fuelType: string; transmission: string; status: string; description: string; images: string[]; features: string[]; specifications: Record<string, unknown> }, next: VehicleInput): boolean {
+/** JSON با کلیدهای مرتب‌شده؛ مقایسه‌ی پایدار مستقل از بازچینش کلیدها در JSONB */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_k, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.keys(v as Record<string, unknown>)
+          .sort()
+          .reduce<Record<string, unknown>>((acc, k) => {
+            acc[k] = (v as Record<string, unknown>)[k];
+            return acc;
+          }, {})
+      : v
+  );
+}
+
+type Comparable = {
+  brand: string;
+  model: string;
+  modelYear: number;
+  aedPrice: number;
+  mileage: number;
+  engineCapacity: number;
+  fuelType: string;
+  transmission: string;
+  status: string;
+  description: string;
+  images: string[];
+  features: string[];
+  specifications: Record<string, unknown>;
+};
+
+function needsUpdate(v: Comparable, next: VehicleInput): boolean {
   return (
     v.brand !== next.brand ||
     v.model !== next.model ||
@@ -149,9 +224,9 @@ function needsUpdate(v: { brand: string; model: string; modelYear: number; aedPr
     v.transmission !== next.transmission ||
     v.status !== next.status ||
     v.description !== next.description ||
-    JSON.stringify(v.images) !== JSON.stringify(next.images) ||
-    JSON.stringify(v.features) !== JSON.stringify(next.features) ||
-    JSON.stringify(v.specifications) !== JSON.stringify(next.specifications)
+    stableJson(v.images) !== stableJson(next.images) ||
+    stableJson(v.features) !== stableJson(next.features) ||
+    stableJson(v.specifications) !== stableJson(next.specifications)
   );
 }
 
@@ -159,41 +234,97 @@ export interface RemoteImportResult {
   created: number;
   updated: number;
   unchanged: number;
+  /** آگهی‌های تکراری داخل خود فید (فقط یک بار وارد می‌شوند) */
+  duplicates: number;
+  /** خودروهایی که از منبع دیگری در سایت هستند؛ دست‌نخورده می‌مانند */
+  skippedForeign: number;
+  failed: number;
   total: number;
   dryRun: boolean;
+  notModified: boolean;
+  errors: string[];
 }
 
-export async function syncRemoteCars(options: { dryRun?: boolean } = {}): Promise<RemoteImportResult> {
+/** ETag آخرین فید خوانده‌شده؛ اگر فید تغییر نکرده باشد کل دانلود رد می‌شود. */
+let lastEtag: string | null = null;
+/** جلوگیری از اجرای هم‌زمان دو همگام‌سازی (پس‌زمینه + دکمه‌ی پنل) که رکورد تکراری می‌سازد. */
+let running = false;
+
+/**
+ * واردسازی خودکار ماشین‌های API راه دور به استور «خودروها».
+ * کلید یکتا برای هر آگهی، specifications.externalId است؛ پس اجرای تکراری
+ * رکورد جدید نمی‌سازد. رکوردهایی که منبع دیگری (مثل Dubicars) ساخته‌اند
+ * دست‌نخورده می‌مانند تا دو واردکننده روی هم نیفتند.
+ */
+export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolean } = {}): Promise<RemoteImportResult> {
   const dryRun = Boolean(options.dryRun);
-  const cars = (await fetchAllRemoteCars()) as RemoteCar[];
-  const externalIds = cars.map(carId);
-  const existing = externalIds.length ? await db.listByExternalIds(externalIds) : [];
-  const byExternal = new Map(existing.map((v) => [String(v.specifications.externalId ?? ""), v]));
+  if (running) throw new Error("همگام‌سازی ماشین‌های API همین حالا در حال اجراست؛ لطفاً کمی بعد دوباره تلاش کنید.");
 
-  let created = 0;
-  let updated = 0;
-  let unchanged = 0;
+  running = true;
+  try {
+    const fetched = await fetchAllRemoteCars({ etag: dryRun || options.force ? null : lastEtag });
+    const empty: RemoteImportResult = {
+      created: 0, updated: 0, unchanged: 0, duplicates: 0,
+      skippedForeign: 0, failed: 0, total: 0, dryRun,
+      notModified: fetched.notModified, errors: [],
+    };
+    if (fetched.notModified) return empty;
 
-  const CHUNK = 4;
-  for (let i = 0; i < cars.length; i += CHUNK) {
-    await Promise.all(
-      cars.slice(i, i + CHUNK).map(async (c) => {
-        const data = toVehicle(c);
-        const found = byExternal.get(carId(c)) ?? null;
-        if (found) {
-          if (needsUpdate(found as never, data)) {
-            updated++;
-            if (!dryRun) await db.updateVehicle(found.id, data);
-          } else {
-            unchanged++;
+    // حذف تکرار داخل فید: هر externalId فقط یک بار پردازش می‌شود.
+    const seen = new Set<string>();
+    const jobs: { id: string; car: RemoteCar }[] = [];
+    for (const car of fetched.cars as RemoteCar[]) {
+      const id = carId(car);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      jobs.push({ id, car });
+    }
+
+    const existing = jobs.length ? await db.listByExternalIds(jobs.map((j) => j.id)) : [];
+    const byExternal = new Map(existing.map((v) => [String(v.specifications.externalId ?? ""), v]));
+
+    const result: RemoteImportResult = {
+      ...empty,
+      total: jobs.length,
+      duplicates: fetched.cars.length - jobs.length,
+    };
+
+    for (let i = 0; i < jobs.length; i += CHUNK) {
+      await Promise.all(
+        jobs.slice(i, i + CHUNK).map(async (job) => {
+          try {
+            const data = toVehicle(job.car);
+            const found = byExternal.get(job.id) ?? null;
+            if (found) {
+              if (String(found.specifications.source ?? "") !== SOURCE) {
+                result.skippedForeign++;
+                return;
+              }
+              if (needsUpdate(found as never, data)) {
+                result.updated++;
+                if (!dryRun) await db.updateVehicle(found.id, data);
+              } else {
+                result.unchanged++;
+              }
+            } else {
+              result.created++;
+              if (!dryRun) await db.createVehicle(data);
+            }
+          } catch (e) {
+            result.failed++;
+            if (result.errors.length < 5) {
+              result.errors.push(`${job.id}: ${e instanceof Error ? e.message : String(e)}`);
+            }
           }
-        } else {
-          created++;
-          if (!dryRun) await db.createVehicle(data);
-        }
-      })
-    );
-  }
+        })
+      );
+    }
 
-  return { created, updated, unchanged, total: cars.length, dryRun };
+    // فقط وقتی همه‌ی رکوردها سالم ذخیره شدند ETag را نگه می‌داریم تا خطاها در اجرای بعدی دوباره تلاش شوند.
+    if (!dryRun && result.failed === 0) lastEtag = fetched.etag;
+
+    return result;
+  } finally {
+    running = false;
+  }
 }
