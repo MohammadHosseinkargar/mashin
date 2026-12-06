@@ -21,6 +21,15 @@ const LOCK_KEYS: Record<string, number> = {
 const WATCHDOG_MS = 20_000;
 const PING_MS = 30_000;
 
+/**
+ * وضعیت در globalThis نگه داشته می‌شود چون instrumentation و route handler ها
+ * در Next دو گرافِ ماژول جدا هستند (در یک پردازش، ولی دو نسخه از این ماژول).
+ * بدون این، /api/health همیشه null نشان می‌داد.
+ */
+const g = globalThis as unknown as {
+  __jobsLeaderState?: { started: boolean; leader: boolean; lastAttemptAt: number };
+};
+
 export interface LeaderStatus {
   /** آیا رهبری آغاز شده است (در حالت بدون دیتابیس یا dev) */
   started: boolean;
@@ -51,16 +60,22 @@ export function createLeaderLock(name = "garage:jobs"): LeaderLock {
 
   const log = (message: string) => console.log(`[jobs:leader] ${message}`);
 
+  function publish(): void {
+    g.__jobsLeaderState = { started, leader: held, lastAttemptAt };
+  }
+
   function release(): void {
     held = false;
     const c = client;
     client = null;
     if (c) c.end().catch(() => {});
+    publish();
   }
 
   async function acquire(): Promise<boolean> {
     if (!hasDb) {
       held = true;
+      publish();
       return true;
     }
     if (held) return true;
@@ -101,6 +116,7 @@ export function createLeaderLock(name = "garage:jobs"): LeaderLock {
         return false;
       } finally {
         connecting = null;
+        publish();
       }
     })();
 
@@ -132,8 +148,10 @@ export function createLeaderLock(name = "garage:jobs"): LeaderLock {
       if (!hasDb) {
         held = true;
         log("no DATABASE_URL; single-process mode, this instance runs the jobs.");
+        publish();
         return;
       }
+      publish();
       void acquire();
       watchdog = setInterval(() => void tick(), WATCHDOG_MS);
       watchdog.unref?.();
@@ -146,7 +164,7 @@ export function createLeaderLock(name = "garage:jobs"): LeaderLock {
     },
     isLeader: () => held,
     tryAcquire: acquire,
-    status: () => ({ started, leader: held, lastAttemptAt }),
+    status: () => g.__jobsLeaderState ?? { started, leader: held, lastAttemptAt },
   };
 }
 

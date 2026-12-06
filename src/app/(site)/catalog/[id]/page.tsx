@@ -9,6 +9,7 @@ import { FEE_CURRENCY_LABEL, FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, formatAed, f
 import { Badge } from "@/components/ui";
 import { Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { VehicleGallery } from "@/components/vehicle-gallery";
+import { ExpandableText } from "@/components/expandable-text";
 import { ConsultForm } from "@/components/consult-form";
 import { VehicleCard } from "@/components/vehicle-card";
 import { JsonLd, breadcrumbSchema, vehicleSchema } from "@/components/structured-data";
@@ -103,7 +104,7 @@ export default async function VehiclePage({ params }: Ctx) {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-3"><Badge tone="gold">{v.brand}</Badge><Badge tone={tone}>{STATUS_LABEL[v.status]}</Badge>{s.gccSpec === true && <Badge tone="sky">اسپک GCC</Badge>}</div>
               <h1 className="text-2xl font-black leading-snug wrap-anywhere sm:text-4xl" dir="auto">{v.brand} {v.model} <span className="text-muted">{toFaPlain(v.modelYear)}</span></h1>
-              {v.description && <p className="whitespace-pre-line leading-9 text-muted">{v.description}</p>}
+              {v.description && <ExpandableText text={v.description} />}
             </div>
           </Reveal>
 

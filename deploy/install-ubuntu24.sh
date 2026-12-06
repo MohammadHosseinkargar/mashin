@@ -9,16 +9,21 @@
 #  چه کارهایی انجام می‌دهد (همه قابل اجرای مجدد هستند):
 #    ۱. نصب Node.js 22، nginx، PostgreSQL، certbot
 #    ۲. ساخت کاربر سیستمی و دیتابیس/نقش PostgreSQL
+#    ۲.۱ تنظیم پارامترهای PostgreSQL بر اساس RAM و تعداد instance (deploy/postgres-tuning.sh)
 #    ۳. نوشتن .env.local (رمز ادمین و AUTH_SECRET به‌صورت تصادفی ساخته می‌شوند)
 #    ۴. npm ci و build پروژه
-#    ۵. سرویس systemd برای اجرای دائمی سایت (پورت ۳۰۰۰ روی 127.0.0.1)
+#    ۵. چند سرویس systemd (چند instance پشت nginx؛ پیش‌فرض: min(هسته‌ها, ۴))
+#       هر instance یک پردازش Node جداست؛ کارهای پس‌زمینه با قفل رهبری Postgres
+#       فقط روی یکی از آن‌ها اجرا می‌شوند (src/lib/leader.ts)
 #    ۶. کانفیگ nginx به‌عنوان reverse proxy
 #    ۷. گرفتن سرتیفیکیت Let's Encrypt و ریدایرکت HTTPS
 #
 #  گزینه‌ها (اگر ندهید، تعاملی می‌پرسد):
 #      --domain example.com        دامنه‌ی سایت (خالی = بدون SSL، فقط HTTP)
 #      --email me@example.com      ایمیل Let's Encrypt
-#      --port 3000                 پورت داخلی اپ
+#      --port 3000                 پورت داخلی اولین instance
+#      --instances 4               تعداد instance ها (۰ = خودکار از روی CPU و RAM)
+#      --no-pg-tune               تنظیم پارامترهای PostgreSQL را انجام نده
 #      --admin-user admin          نام کاربری پنل ادمین
 #      --admin-pass '...'          رمز پنل ادمین
 #      --db-pass '...'             رمز نقش PostgreSQL
@@ -39,6 +44,9 @@ DB_NAME="garage"
 DB_USER="garage"
 SKIP_SSL=0
 ASSUME_YES=0
+APP_INSTANCES="${APP_INSTANCES:-0}"   # ۰ = خودکار
+PG_TUNE=1
+UV_THREADPOOL_SIZE=16
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [ -f "$SCRIPT_DIR/package.json" ]; then
@@ -68,6 +76,8 @@ while [ $# -gt 0 ]; do
     --domain)     DOMAIN="${2:-}"; shift 2 ;;
     --email)      LE_EMAIL="${2:-}"; shift 2 ;;
     --port)       APP_PORT="${2:-}"; shift 2 ;;
+    --instances)  APP_INSTANCES="${2:-0}"; shift 2 ;;
+    --no-pg-tune) PG_TUNE=0; shift ;;
     --admin-user) ADMIN_USER="${2:-}"; shift 2 ;;
     --admin-pass) ADMIN_PASS="${2:-}"; shift 2 ;;
     --db-pass)    DB_PASS="${2:-}"; shift 2 ;;
@@ -142,6 +152,23 @@ if [ "$MEM_MB" -lt 3000 ] && ! swapon --show | grep -q .; then
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
+# ---------------------------- تعداد instance ها ----------------------------
+# هر instance یک پردازش Node جداست (Node تک‌ریسمانی است). تعداد پیش‌فرض:
+# به اندازه‌ی هسته‌های CPU، حداکثر ۴، و نه بیشتر از آن‌قدری که RAM اجازه می‌دهد.
+CORES="$(nproc 2>/dev/null || echo 2)"
+if [ "$APP_INSTANCES" -le 0 ]; then
+  APP_INSTANCES="$CORES"
+  [ "$APP_INSTANCES" -gt 4 ] && APP_INSTANCES=4
+  MEM_CAP=$(( MEM_MB / 700 ))   # سهم تقریبی هر instance: ۳۰۰–۴۰۰MB + کش ISR
+  [ "$MEM_CAP" -lt 1 ] && MEM_CAP=1
+  [ "$APP_INSTANCES" -gt "$MEM_CAP" ] && APP_INSTANCES="$MEM_CAP"
+fi
+[ "$APP_INSTANCES" -ge 1 ] || APP_INSTANCES=1
+[ "$APP_INSTANCES" -le 8 ] || APP_INSTANCES=8
+# سقف اتصال هر instance؛ مجموع = instance × این عدد (max_connections را هم همین عدد تعیین می‌کند)
+PG_POOL_CALC="$(awk -v n="$APP_INSTANCES" 'BEGIN { p = int(80 / n); if (p < 8) p = 8; if (p > 20) p = 20; printf "%d", p }')"
+log "تعداد instance: $APP_INSTANCES  |  هسته‌ها: $CORES  |  RAM: ${MEM_MB}MB  |  pool هر instance: $PG_POOL_CALC"
+
 # اجرای دستور به‌عنوان کاربر دیگر (sudo اگر بود، وگرنه runuser — وقتی با root کار می‌کنیم)
 as_user() {
   local u="$1"; shift
@@ -184,6 +211,18 @@ if [ "$USE_LOCAL_DB" -eq 1 ]; then
   as_pg psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -c "GRANT ALL ON SCHEMA public TO \"$DB_USER\"" >/dev/null
   DATABASE_URL="postgresql://$DB_USER:$DB_PASS@127.0.0.1:5432/$DB_NAME"
   log "دیتابیس محلی آماده است: $DB_NAME (کاربر $DB_USER)"
+fi
+
+# ---------------------------- ۳.۱) تنظیم PostgreSQL ------------------------
+if [ "$USE_LOCAL_DB" -eq 1 ] && [ "$PG_TUNE" -eq 1 ]; then
+  step "تنظیم پارامترهای PostgreSQL"
+  if [ -f "$SCRIPT_DIR/postgres-tuning.sh" ]; then
+    bash "$SCRIPT_DIR/postgres-tuning.sh" --ram-mb "$MEM_MB" --instances "$APP_INSTANCES" --pool-max "$PG_POOL_CALC" || warn "تنظیم PostgreSQL انجام نشد؛ ادامه می‌دهیم."
+  else
+    warn "deploy/postgres-tuning.sh پیدا نشد؛ تنظیم PostgreSQL رد شد."
+  fi
+elif [ "$USE_LOCAL_DB" -eq 0 ]; then
+  warn "PostgreSQL محلی نیست؛ تنظیم پارامترها روی سرور دیتابیس انجام نشده است (RAM و تعداد اتصال آن سرور را در نظر بگیرید)."
 fi
 
 # ---------------------------- ۴) دامنه و .env.local -------------------------
@@ -279,10 +318,35 @@ log "npm run build"
 run_as_app "cd '$APP_DIR' && '$NPM_BIN' run build"
 
 # ---------------------------- ۶) سرویس systemd ------------------------------
-step "سرویس systemd"
-cat > "$SERVICE_FILE" <<EOF
+step "سرویس‌های systemd ($APP_INSTANCES instance)"
+# سهم حافظه‌ی هر instance (کش ISR و داده داخل خودِ پردازش است)
+INSTANCE_HEAP_MB="$(awk -v ram="$MEM_MB" -v n="$APP_INSTANCES" 'BEGIN { h = ram * 0.45 / n; if (h < 384) h = 384; if (h > 1536) h = 1536; printf "%d", h }')"
+# اگر کاربر PG_POOL_MAX را در .env.local ست کرده، همان اولویت دارد
+if [ -n "$(env_get PG_POOL_MAX)" ]; then
+  UNIT_POOL_LINE="# PG_POOL_MAX از .env.local خوانده می‌شود"
+  PG_POOL_CALC="$(env_get PG_POOL_MAX)"
+else
+  UNIT_POOL_LINE="Environment=PG_POOL_MAX=$PG_POOL_CALC"
+fi
+
+# سرویس‌های instance های اضافی که در این اجرا لازم نیستند پاک شوند
+for old_unit in /etc/systemd/system/garage-[0-9]*.service; do
+  [ -e "$old_unit" ] || continue
+  old_idx="${old_unit##*/garage-}"; old_idx="${old_idx%.service}"
+  if [ "${old_idx:-0}" -gt "$APP_INSTANCES" ] 2>/dev/null; then
+    systemctl disable --now "$(basename "$old_unit")" >/dev/null 2>&1 || true
+    rm -f "$old_unit"
+  fi
+done
+
+APP_UNITS=()
+for i in $(seq 1 "$APP_INSTANCES"); do
+  PORT_I=$(( APP_PORT + i - 1 ))
+  if [ "$i" -eq 1 ]; then UNIT="garage.service"; else UNIT="garage-$i.service"; fi
+  APP_UNITS+=("$UNIT")
+  cat > "/etc/systemd/system/$UNIT" <<EOF
 [Unit]
-Description=Garage — UAE car import (Next.js)
+Description=Garage — UAE car import (Next.js) instance $i/$APP_INSTANCES on 127.0.0.1:$PORT_I
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
@@ -294,12 +358,16 @@ Group=$APP_USER
 WorkingDirectory=$APP_DIR
 Environment=NODE_ENV=production
 Environment=NEXT_TELEMETRY_DISABLED=1
-Environment=PORT=$APP_PORT
-ExecStart=$NODE_BIN $APP_DIR/node_modules/next/dist/bin/next start -p $APP_PORT
+Environment=PORT=$PORT_I
+Environment=UV_THREADPOOL_SIZE=$UV_THREADPOOL_SIZE
+Environment=NODE_OPTIONS=--max-old-space-size=$INSTANCE_HEAP_MB
+$UNIT_POOL_LINE
+ExecStart=$NODE_BIN $APP_DIR/node_modules/next/dist/bin/next start -p $PORT_I
 Restart=always
-RestartSec=5
+RestartSec=3
 TimeoutStopSec=30
 KillSignal=SIGTERM
+LimitNOFILE=65535
 SyslogIdentifier=garage
 StandardOutput=journal
 StandardError=journal
@@ -309,23 +377,30 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOF
+done
 
 systemctl daemon-reload
-systemctl enable garage.service
-systemctl restart garage.service
+systemctl enable "${APP_UNITS[@]}" >/dev/null
+systemctl restart "${APP_UNITS[@]}"
 
-log "انتظار برای بالا آمدن اپ روی 127.0.0.1:$APP_PORT"
-APP_OK=0
-for _ in $(seq 1 60); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:$APP_PORT/"; then APP_OK=1; break; fi
-  sleep 2
+log "انتظار برای بالا آمدن $APP_INSTANCES instance (پورت‌های $APP_PORT تا $(( APP_PORT + APP_INSTANCES - 1 )))"
+APP_OK=1
+for i in $(seq 1 "$APP_INSTANCES"); do
+  PORT_I=$(( APP_PORT + i - 1 ))
+  INST_OK=0
+  for _ in $(seq 1 45); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$PORT_I/"; then INST_OK=1; break; fi
+    sleep 2
+  done
+  if [ "$INST_OK" -eq 1 ]; then
+    log "instance $i روی 127.0.0.1:$PORT_I پاسخ می‌دهد."
+  else
+    warn "instance $i روی پورت $PORT_I پاسخ نداد. ۳۰ خط آخر لاگ:"
+    journalctl -u "${APP_UNITS[$((i - 1))]}" -n 30 --no-pager || true
+    APP_OK=0
+  fi
 done
-if [ "$APP_OK" -ne 1 ]; then
-  warn "سایت روی پورت $APP_PORT پاسخ نداد. ۳۰ خط آخر لاگ:"
-  journalctl -u garage.service -n 30 --no-pager || true
-  die "بررسی لاگ بالا لازم است."
-fi
-log "سایت روی پورت داخلی $APP_PORT پاسخ می‌دهد."
+[ "$APP_OK" -eq 1 ] || die "بررسی لاگ بالا لازم است."
 
 # ---------------------------- ۷) nginx --------------------------------------
 step "پیکربندی nginx"
@@ -353,8 +428,7 @@ map \$http_cookie \$garage_skip_cache {
 }
 
 upstream garage_backend {
-    server 127.0.0.1:$APP_PORT;
-    keepalive 32;
+$UPSTREAM_SERVERS    keepalive 64;
 }
 EOF
 }
@@ -550,6 +624,14 @@ write_nginx_ssl() {
   } > "$NGINX_SITE"
 }
 
+# یک server برای هر instance؛ اگر یکی بمیرد nginx درخواست‌ها را به بقیه می‌دهد
+# (max_fails/fail_timeout: سه خطا در ۱۰ ثانیه = کنار گذاشتن موقت)
+UPSTREAM_SERVERS=""
+for i in $(seq 1 "$APP_INSTANCES"); do
+  PORT_I=$(( APP_PORT + i - 1 ))
+  UPSTREAM_SERVERS+="    server 127.0.0.1:$PORT_I max_fails=3 fail_timeout=10s;"$'\n'
+done
+
 write_nginx_tuning
 write_nginx_http_only
 rm -f /etc/nginx/sites-enabled/default
@@ -627,6 +709,8 @@ log "پشتیبان روزانه تنظیم شد (۰۳:۱۵، نگه‌داری 
 
 # ---------------------------- پایان ----------------------------------------
 printf '\n   پشتیبان‌گیری : /usr/local/bin/garage-backup.sh (cron روزانه ۰۳:۱۵)\n'
+printf '   instance ها  : %s  (پورت %s تا %s — پشت nginx)\n' "$APP_INSTANCES" "$APP_PORT" "$(( APP_PORT + APP_INSTANCES - 1 ))"
+printf '   رهبر کارها  : فقط یک instance (قفل pg_advisory_lock) — /api/health مقدار jobsLeader را نشان می‌دهد\n'
 printf '\n%s✅ نصب کامل شد%s\n' "$C_OK" "$C_OFF"
 printf '   آدرس سایت      : %s\n' "$SITE_URL"
 printf '   پنل مدیریت     : %s/admin\n' "$SITE_URL"
@@ -638,6 +722,6 @@ else
 fi
 printf '   فایل تنظیمات   : %s\n' "$ENV_FILE"
 printf '   دیتابیس        : %s\n' "$(printf '%s' "$DATABASE_URL" | sed -E 's#(//[^:]+:)[^@]+@#\1***@#')"
-printf '\n   لاگ‌ها      : journalctl -u garage -f\n'
-printf '   ری‌استارت   : systemctl restart garage\n'
+printf '\n   لاگ‌ها      : journalctl -u "garage*" -f\n'
+printf '   ری‌استارت   : systemctl restart garage garage-2  (همهٔ instance ها: systemctl restart "garage*")\n'
 printf '   به‌روزرسانی  : git pull && sudo bash deploy/install-ubuntu24.sh\n\n'

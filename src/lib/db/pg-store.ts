@@ -155,24 +155,46 @@ function pool(): Pool {
   return g.__pgPool;
 }
 
+/**
+ * ساخت schema و داده‌های اولیه. با چند instance که هم‌زمان بالا می‌آیند،
+ * قفل مشورتی تراکنشی تضمین می‌کند فقط یکی این کار را انجام دهد؛ بقیه منتظر
+ * می‌مانند و بعد از commitِ آن، مقدار `seeded` را می‌بینند (وگرنه نرخ/هزینه‌های
+ * تکراری درج می‌شد).
+ */
 async function init(): Promise<void> {
-  const p = pool();
-  await p.query(SCHEMA);
+  const client = await pool().connect();
   try {
-    await p.query(INDEXES);
+    await client.query("BEGIN");
+    // انتظار برای قفل ممکن است طول بکشد؛ statement_timeout معمول pool برای این یکی کافی نیست
+    await client.query("SET LOCAL statement_timeout = '300s'");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [728_913_002]);
+    await client.query(SCHEMA);
+    // ایندکس‌ها در savepoint تا خطای احتمالی کل تراکنش را از بین نبرد
+    await client.query("SAVEPOINT indexes");
+    try {
+      await client.query(INDEXES);
+      await client.query("RELEASE SAVEPOINT indexes");
+    } catch (err) {
+      await client.query("ROLLBACK TO SAVEPOINT indexes");
+      console.warn("[pg] index setup skipped:", err instanceof Error ? err.message : err);
+    }
+    const seeded = await client.query("SELECT 1 FROM app_kv WHERE key = 'seeded'");
+    if (seeded.rowCount === 0) {
+      await client.query("INSERT INTO exchange_rates (rate, source, is_manual) VALUES (17000, 'مقدار نمونه (دستی)', true)");
+      for (const f of SEED_FEES) {
+        await client.query("INSERT INTO import_fees (name,type,value,currency,is_enabled,description) VALUES ($1,$2,$3,$4,$5,$6)", [f.name, f.type, f.value, f.currency, f.isEnabled, f.description]);
+      }
+      if (process.env.SEED_DEMO === "true") {
+        for (const v of SEED_VEHICLES) await insertVehicle(v);
+      }
+      await client.query("INSERT INTO app_kv (key, value) VALUES ('seeded', 'true') ON CONFLICT (key) DO NOTHING");
+    }
+    await client.query("COMMIT");
   } catch (err) {
-    console.warn("[pg] index setup skipped:", err instanceof Error ? err.message : err);
-  }
-  const seeded = await p.query("SELECT 1 FROM app_kv WHERE key = 'seeded'");
-  if (seeded.rowCount === 0) {
-    await p.query("INSERT INTO exchange_rates (rate, source, is_manual) VALUES (17000, 'مقدار نمونه (دستی)', true)");
-    for (const f of SEED_FEES) {
-      await p.query("INSERT INTO import_fees (name,type,value,currency,is_enabled,description) VALUES ($1,$2,$3,$4,$5,$6)", [f.name, f.type, f.value, f.currency, f.isEnabled, f.description]);
-    }
-    if (process.env.SEED_DEMO === "true") {
-      for (const v of SEED_VEHICLES) await insertVehicle(v);
-    }
-    await p.query("INSERT INTO app_kv (key, value) VALUES ('seeded', 'true') ON CONFLICT (key) DO NOTHING");
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
 }
 
