@@ -43,7 +43,7 @@ const SHIP_HULL =
 /* ------------------------------------------------------------------ */
 
 const CAR_BODY =
-  "M 16 100 C 16 86 24 79 40 76 L 92 67 C 112 44 140 32 174 31 L 236 31 C 268 33 292 45 308 66 L 338 75 C 350 80 353 90 352 100 Z";
+  "M 18 112 L 16 100 C 16 86 24 79 40 76 L 92 67 C 112 44 140 32 174 31 L 236 31 C 268 33 292 45 308 66 L 338 75 C 350 80 353 90 352 100 L 350 112 Z";
 
 function CinemaCar({
   paint,
@@ -87,6 +87,9 @@ function CinemaCar({
           <stop offset="0.45" stopColor="#ffffff" stopOpacity="0.75" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0.15" />
         </linearGradient>
+        <clipPath id={u("bodyClip")}>
+          <path d={CAR_BODY} />
+        </clipPath>
         <radialGradient id={u("head")}>
           <stop offset="0" stopColor="#fff8dc" stopOpacity="0.95" />
           <stop offset="0.45" stopColor="#ffe6a0" stopOpacity="0.35" />
@@ -96,10 +99,14 @@ function CinemaCar({
 
       <ellipse cx="184" cy="126" rx="172" ry="9" fill="#000" opacity="0.55" />
 
+      <path d={CAR_BODY} fill={`url(#${u("body")})`} />
+      {/* قوس چرخ‌ها */}
+      <g clipPath={`url(#${u("bodyClip")})`}>
+        <circle cx="76" cy="100" r="31" fill="#04070d" />
+        <circle cx="288" cy="100" r="31" fill="#04070d" />
+      </g>
       {wheel(76)}
       {wheel(288)}
-
-      <path d={CAR_BODY} fill={`url(#${u("body")})`} />
       <path d={CAR_BODY} fill="none" stroke={`url(#${u("rim")})`} strokeWidth="1.6" />
       <path d="M 42 74 C 140 62 258 62 330 72" stroke="#fff" strokeOpacity="0.28" strokeWidth="2" fill="none" />
       <path d="M 58 88 C 150 84 262 84 344 88" stroke="#000" strokeOpacity="0.18" strokeWidth="2" fill="none" />
@@ -110,8 +117,8 @@ function CinemaCar({
 
       <path d="M 100 66 L 88 60 L 88 68 Z" fill={c3} />
 
-      <path d="M 150 66 L 148 100" stroke="#000" strokeOpacity="0.22" strokeWidth="1.4" />
-      <path d="M 232 66 L 232 100" stroke="#000" strokeOpacity="0.22" strokeWidth="1.4" />
+      <path d="M 150 66 L 148 108" stroke="#000" strokeOpacity="0.22" strokeWidth="1.4" />
+      <path d="M 232 66 L 232 108" stroke="#000" strokeOpacity="0.22" strokeWidth="1.4" />
       <rect x="196" y="80" width="22" height="3.4" rx="1.7" fill="#000" opacity="0.45" />
 
       <path d="M 314 72 L 346 79 L 344 88 L 312 82 Z" fill="#fff6cf" />
@@ -706,7 +713,7 @@ function WarehouseScene() {
           animate={{ opacity: 0.26 }}
           transition={{ duration: 1.4, delay: reduce ? 0 : 1.6, ease: "easeOut" }}
         >
-          <g transform="translate(400 316) scale(1.15) translate(-180 -126) translate(0 252) scale(1 -1)">
+          <g transform="translate(400 316) scale(1.15) translate(-180 -126) translate(0 252) scale(1 -1) translate(368 0) scale(-1 1)">
             <CinemaCar paint={["#dfe7f3", "#95a1b6", "#333d4f"]} headlightsOn reduce={true} />
           </g>
         </motion.g>
@@ -746,7 +753,8 @@ function WarehouseScene() {
             animate={reduce ? { y: 0 } : { y: [0, 0, 5, 0] }}
             transition={{ duration: 2.6, times: [0, 0.78, 0.88, 1], ease: "easeOut", delay: 0.55 }}
           >
-            <g transform="translate(400 316) scale(1.15) translate(-180 -126)">
+            {/* خودرو از در سمت راست وارد می‌شود و به چپ می‌رود؛ پس جلوی آن هم باید رو به چپ باشد */}
+            <g transform="translate(400 316) scale(1.15) translate(-180 -126) translate(368 0) scale(-1 1)">
               {/* چراغ‌های جلو */}
               <motion.polygon
                 points="352,64 556,26 556,146 352,102"
@@ -925,7 +933,7 @@ function DeliveredScene() {
           transition={{ duration: 1.6, delay: reduce ? 0 : 1.4, ease: "easeOut" }}
         >
           <g transform="translate(400 340) scale(1.15) translate(-180 -126) translate(0 252) scale(1 -1)">
-            <CinemaCar paint={["#ffe6a6", "#e8a641", "#6b3f0d"]} headlightsOn reduce />
+            <CinemaCar paint={["#f6f9fd", "#b4c0d3", "#46526b"]} headlightsOn reduce />
           </g>
         </motion.g>
         <rect x="0" y="332" width="800" height="68" fill={`url(#${u("fade")})`} />
@@ -949,7 +957,7 @@ function DeliveredScene() {
           transition={{ duration: 1.3, delay: reduce ? 0 : 0.75, ease: EASE }}
         >
           <g transform="translate(400 340) scale(1.15) translate(-180 -126)">
-            <CinemaCar paint={["#ffe6a6", "#efb04a", "#7a4a12"]} headlightsOn reduce={reduce} />
+            <CinemaCar paint={["#f6f9fd", "#b4c0d3", "#46526b"]} headlightsOn reduce={reduce} />
           </g>
         </motion.g>
 

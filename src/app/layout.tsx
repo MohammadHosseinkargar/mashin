@@ -24,14 +24,17 @@ export const metadata: Metadata = {
     description: "خرید و واردات خودرو از امارات با قیمت نهایی شفاف و پشتیبانی تا ترخیص.",
     images: ["/og-image.jpg"],
   },
+  // گوگل فقط فاو‌آیکن‌های مربعی با اندازه‌ی مضرب ۴۸ پیکسل را در نتایج جست‌وجو نشان می‌دهد
   icons: {
     icon: [
-      { url: "/favicon-64.png", sizes: "64x64", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/favicon-96.png", sizes: "96x96", type: "image/png" },
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-    shortcut: ["/favicon-64.png"],
+    shortcut: ["/favicon.ico"],
   },
 };
 

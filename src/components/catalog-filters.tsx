@@ -5,15 +5,53 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Input, Select } from "./ui";
-import { FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, cn } from "@/lib/format";
+import { FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, cn, compactToman, formatAed } from "@/lib/format";
+import { calcPrice } from "@/lib/pricing";
+import type { ImportFee } from "@/lib/types";
 
-export function CatalogFilters({ brands, total }: { brands: string[]; total: number }) {
+/** گام اسلایدر (درهم): حدود ۱۰۰ گام بین کمینه و بیشینه */
+function priceStep(min: number, max: number) {
+  const raw = (max - min) / 100;
+  return [100, 500, 1000, 2500, 5000, 10000, 25000, 50000].find((n) => n >= raw) ?? 100000;
+}
+
+/** اسلایدر دوسَره‌ی بازه‌ی قیمت؛ مقدارها درهم‌اند ولی به‌صورت قیمت نهایی (تومان) نمایش داده می‌شوند. */
+function PriceRange({ min, max, rate, fees, initialLo, initialHi, onCommit }: {
+  min: number; max: number; rate: number; fees: ImportFee[]; initialLo: number; initialHi: number;
+  onCommit: (lo: number | null, hi: number | null) => void;
+}) {
+  const step = priceStep(min, max);
+  const [lo, setLo] = useState(Math.min(Math.max(initialLo, min), max));
+  const [hi, setHi] = useState(Math.min(Math.max(initialHi, min), max));
+  const label = (aed: number) => (rate > 0 ? compactToman(calcPrice(aed, rate, fees).totalToman) : formatAed(aed));
+  const pct = (v: number) => ((v - min) / (max - min)) * 100;
+  const commit = () => onCommit(lo <= min ? null : lo, hi >= max ? null : hi);
+
+  return (
+    <div className="mt-4 rounded-2xl border border-line bg-white/[0.02] p-4" onPointerUp={commit} onKeyUp={commit}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="text-sm font-bold">بازه‌ی قیمت <span className="text-xs font-normal text-faint">(قیمت نهایی تحویل)</span></span>
+        <span className="text-sm font-bold text-gold">{label(lo)} <span className="px-1 text-faint">تا</span> {label(hi)}</span>
+      </div>
+      <div className="range-dual relative h-7" dir="rtl">
+        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-surface-3" />
+        <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-gradient-to-l from-gold to-amber" style={{ insetInlineStart: `${pct(lo)}%`, insetInlineEnd: `${100 - pct(hi)}%` }} />
+        <input type="range" aria-label="حداقل قیمت" min={min} max={max} step={step} value={lo} onChange={(e) => setLo(Math.min(Number(e.target.value), hi - step))} />
+        <input type="range" aria-label="حداکثر قیمت" min={min} max={max} step={step} value={hi} onChange={(e) => setHi(Math.max(Number(e.target.value), lo + step))} />
+      </div>
+      <div className="mt-1 flex justify-between text-[11px] text-faint"><span>{label(min)}</span><span>{label(max)}</span></div>
+    </div>
+  );
+}
+
+
+export function CatalogFilters({ brands, total, priceBounds, rate, fees }: { brands: string[]; total: number; priceBounds: { min: number; max: number }; rate: number; fees: ImportFee[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const [pending, start] = useTransition();
   const [search, setSearch] = useState(sp.get("search") ?? "");
-  const [open, setOpen] = useState(Boolean(sp.get("yearMin") || sp.get("priceMax") || sp.get("priceMin") || sp.get("yearMax")));
+  const [open, setOpen] = useState(Boolean(sp.get("yearMin") || sp.get("yearMax")));
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const urlSearch = sp.get("search") ?? "";
   const [pushed, setPushed] = useState(urlSearch);
@@ -76,10 +114,22 @@ export function CatalogFilters({ brands, total }: { brands: string[]; total: num
         </button>
       </div>
 
+      {priceBounds.max > priceBounds.min && (
+        <PriceRange
+          key={`${priceBounds.min}-${priceBounds.max}-${sp.get("priceMin") ?? ""}-${sp.get("priceMax") ?? ""}`}
+          min={priceBounds.min} max={priceBounds.max} rate={rate} fees={fees}
+          initialLo={Number(sp.get("priceMin")) || priceBounds.min} initialHi={Number(sp.get("priceMax")) || priceBounds.max}
+          onCommit={(lo, hi) => {
+            const a = lo === null ? null : String(lo), b = hi === null ? null : String(hi);
+            if (a !== (sp.get("priceMin") ?? null) || b !== (sp.get("priceMax") ?? null)) update({ priceMin: a, priceMax: b });
+          }}
+        />
+      )}
+
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
-            <div className="grid gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-3">
               <Select aria-label="گیربکس" value={sp.get("transmission") ?? ""} onChange={(e) => update({ transmission: e.target.value || null })}>
                 <option value="">همه‌ی گیربکس‌ها</option>
                 {Object.entries(TRANS_LABEL).map(([k, l]) => (<option key={k} value={k}>{l}</option>))}
@@ -89,7 +139,6 @@ export function CatalogFilters({ brands, total }: { brands: string[]; total: num
                 {Object.entries(STATUS_LABEL).map(([k, l]) => (<option key={k} value={k}>{l}</option>))}
               </Select>
               <div className="grid grid-cols-2 gap-2"><label className="min-w-0 space-y-1"><span className="text-xs text-faint">از سال</span>{num("yearMin")}</label><label className="space-y-1"><span className="text-xs text-faint">تا سال</span>{num("yearMax")}</label></div>
-              <div className="grid grid-cols-2 gap-2"><label className="space-y-1"><span className="text-xs text-faint">حداقل قیمت (درهم)</span>{num("priceMin")}</label><label className="space-y-1"><span className="text-xs text-faint">حداکثر قیمت (درهم)</span>{num("priceMax")}</label></div>
             </div>
           </motion.div>
         )}
