@@ -205,7 +205,7 @@ export function VehicleGallery({ images: imagesProp, brand, title }: { images: s
         <div className="flex gap-2.5 overflow-x-auto pb-1">
           {images.map((src, idx) => (
             <button key={src + idx} onClick={() => setI(idx)} aria-label={`نمایش تصویر ${idx + 1}`} className={cn("relative h-16 w-24 shrink-0 overflow-hidden rounded-xl border-2 transition-all", idx === i ? "border-gold" : "border-transparent opacity-60 hover:opacity-100")}>
-              <img src={src} alt="" className="size-full object-cover" loading="lazy" />
+              <img src={src} alt={`${title} - تصویر ${idx + 1}`} className="size-full object-cover" loading="lazy" />
             </button>
           ))}
         </div>

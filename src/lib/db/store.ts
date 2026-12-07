@@ -17,6 +17,8 @@ export interface Store {
   ping?(): Promise<boolean>;
   listVehicles(q?: VehicleQuery): Promise<{ items: Vehicle[]; total: number }>;
   getVehicle(id: string): Promise<Vehicle | null>;
+  /** همان getVehicle، ولی فقط اگر خودرو منتشرشده و قیمتش سالم باشد (برای مسیرهای عمومی) */
+  getPublicVehicle(id: string): Promise<Vehicle | null>;
   createVehicle(input: VehicleInput): Promise<Vehicle>;
   updateVehicle(id: string, patch: Partial<VehicleInput>): Promise<Vehicle | null>;
   deleteVehicle(id: string): Promise<boolean>;
@@ -76,11 +78,20 @@ export function vehicleTitle(v: Pick<Vehicle, "brand" | "model" | "modelYear">):
   return `${v.brand} ${v.model} ${v.modelYear}`;
 }
 
+/**
+ * خودروی با قیمت ۱ درهم (یا کمتر) داده‌ی خرابِ منبع است؛ چنین خودرویی هیچ‌جا
+ * در سایت نمایش داده نمی‌شود، ولی برای مدیر همچنان قابل مشاهده و اصلاح است.
+ */
+export function hasBrokenPrice(aedPrice: number): boolean {
+  return !Number.isFinite(aedPrice) || aedPrice <= 1;
+}
+
 /** فیلتر و مرتب‌سازی مشترک (برای ذخیره‌ساز JSON) */
 export function applyVehicleQuery(all: Vehicle[], q: VehicleQuery = {}): { items: Vehicle[]; total: number } {
   const s = q.search?.trim().toLowerCase();
   let list = all.filter((v) => {
     if (q.publishedOnly && !v.isPublished) return false;
+    if (q.publishedOnly && hasBrokenPrice(v.aedPrice)) return false;
     if (q.brand && v.brand !== q.brand) return false;
     if (q.fuelType && v.fuelType !== q.fuelType) return false;
     if (q.transmission && v.transmission !== q.transmission) return false;

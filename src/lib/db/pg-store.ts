@@ -7,7 +7,7 @@ import type {
   Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 import { emptyAggregate, fillDaily } from "../analytics";
-import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
+import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, hasBrokenPrice, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
 import { cached, invalidate } from "../cache";
 
@@ -356,7 +356,11 @@ export const pgStore: Store = {
     const where: string[] = [];
     const p: unknown[] = [];
     const add = (sql: string, val: unknown) => { p.push(val); where.push(sql.replace("?", `$${p.length}`)); };
-    if (query.publishedOnly) where.push("is_published = true");
+    // خودروی ۱ درهمی داده‌ی خراب است و در سایت نمایش داده نمی‌شود
+    if (query.publishedOnly) {
+      where.push("is_published = true");
+      where.push("aed_price > 1");
+    }
     if (query.brand) add("brand = ?", query.brand);
     if (query.fuelType) add("fuel_type = ?", query.fuelType);
     if (query.transmission) add("transmission = ?", query.transmission);
@@ -387,6 +391,10 @@ export const pgStore: Store = {
     const rows = await q<Row>("SELECT * FROM vehicles WHERE id = $1", [id]);
     return rows[0] ? toVehicle(rows[0]) : null;
   },
+  async getPublicVehicle(id) {
+    const v = await this.getVehicle(id);
+    return v && v.isPublished && !hasBrokenPrice(v.aedPrice) ? v : null;
+  },
   async createVehicle(input) {
     await ready();
     const created = await insertVehicle(input);
@@ -416,7 +424,7 @@ export const pgStore: Store = {
   },
   async listBrands(publishedOnly) {
     return cached(`brands:${publishedOnly}`, 60_000, async () => {
-      const rows = await q<Row>(`SELECT DISTINCT brand FROM vehicles ${publishedOnly ? "WHERE is_published = true" : ""}`);
+      const rows = await q<Row>(`SELECT DISTINCT brand FROM vehicles ${publishedOnly ? "WHERE is_published = true AND aed_price > 1" : ""}`);
       return rows.map((r) => r.brand as string).sort((a, b) => a.localeCompare(b, "fa"));
     });
   },
@@ -579,7 +587,7 @@ export const pgStore: Store = {
     return cached("stats:site", 30_000, async () => {
       const rows = await q<Row>(`SELECT
         (SELECT COUNT(*)::int FROM vehicles) AS vehicles,
-        (SELECT COUNT(*)::int FROM vehicles WHERE is_published) AS published,
+        (SELECT COUNT(*)::int FROM vehicles WHERE is_published AND aed_price > 1) AS published,
         (SELECT COUNT(*)::int FROM consultation_requests) AS requests,
         (SELECT COUNT(*)::int FROM consultation_requests WHERE status = 'pending') AS pending`);
       const r = rows[0];

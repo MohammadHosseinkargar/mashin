@@ -6,6 +6,9 @@ import { HeroScene } from "@/components/hero-scene";
 import { VehicleCard } from "@/components/vehicle-card";
 import { PriceCalculator } from "@/components/price-calculator";
 import { ConsultForm } from "@/components/consult-form";
+import { Faq } from "@/components/faq";
+import { JsonLd, faqSchema } from "@/components/structured-data";
+import Link from "next/link";
 import { pageMetadata } from "@/lib/seo";
 import { managedPageDefaults } from "@/lib/seo-defaults";
 
@@ -33,6 +36,39 @@ const BENEFITS = [
   { icon: BadgeCheck, title: "اطمینان در معامله", text: "خرید از فروشندگان معتبر و قراردادهای مستند." },
 ];
 
+/** خدمات وارداتی گاراژ؛ عنوان‌ها با عبارت‌هایی نوشته شده‌اند که کاربر واقعاً جست‌وجو می‌کند. */
+const SERVICES = [
+  { icon: Calculator, title: "استعلام قیمت ماشین دبی", text: "قیمت درهمی خودرو را با نرخ روز و همه‌ی هزینه‌های واردات، پیش از هر اقدامی ببینید." },
+  { icon: Search, title: "استعلام ماشین و وضعیت شاسی", text: "خودروی موردنظر را در بازار امارات پیدا می‌کنیم و وضعیت واردات آن را پیگیری می‌کنید." },
+  { icon: ShieldCheck, title: "بازرسی و خرید در امارات", text: "سوابق، کارکرد و سلامت فنی خودرو پیش از پرداخت بررسی و مستند می‌شود." },
+  { icon: Ship, title: "حمل و بیمه تا چابهار", text: "حمل دریایی بیمه‌شده از بندر امارات تا چابهار با پیگیری لحظه‌ای مسیر." },
+  { icon: FileCheck2, title: "ترخیص و تحویل خودرو", text: "تشریفات گمرکی، ثبت سفارش و تحویل خودرو در ایران توسط گاراژ انجام می‌شود." },
+  { icon: Handshake, title: "مشاوره‌ی انتخاب خودرو", text: "با بودجه‌ی شما بهترین گزینه‌ها را از میان خودروهای موجود دبی پیشنهاد می‌دهیم." },
+];
+
+const HOME_FAQ = [
+  {
+    q: "استعلام قیمت ماشین در دبی چطور انجام می‌شود؟",
+    a: "کافی است خودروی موردنظر یا بودجه‌تان را به ما بگویید؛ کارشناس گاراژ قیمت درهمی خودرو در امارات را با نرخ روز درهم و تمام هزینه‌های حمل، بیمه و ترخیص محاسبه می‌کند و برآورد نهایی را اعلام می‌کند.",
+  },
+  {
+    q: "خدمات وارداتی گاراژ شامل چه مواردی است؟",
+    a: "از استعلام قیمت ماشین دبی و بازرسی خودرو تا خرید، حمل بیمه‌شده، ترخیص و تحویل در ایران؛ کل مسیر واردات توسط گاراژ مدیریت می‌شود.",
+  },
+  {
+    q: "برای استعلام ماشین باید هزینه‌ای پرداخت کنم؟",
+    a: "نه؛ استعلام قیمت خودرو و مشاوره‌ی انتخاب خودرو در گاراژ رایگان است و پرداختی فقط پس از تأیید شما و مشخص‌شدن قیمت قطعی انجام می‌شود.",
+  },
+  {
+    q: "قیمت نهایی واردات خودرو از امارات چگونه محاسبه می‌شود؟",
+    a: "قیمت درهمی خودرو در نرخ روز درهم ضرب می‌شود و سپس هزینه‌های حمل، بیمه، ترخیص و کارمزد خدمات به آن اضافه می‌شود؛ همین محاسبه در ماشین‌حساب قیمت گاراژ قابل مشاهده است.",
+  },
+  {
+    q: "واردات خودرو از دبی چقدر طول می‌کشد؟",
+    a: "بسته به خودرو، شیوه‌ی حمل و شرایط ترخیص معمولاً چند هفته زمان می‌برد؛ زمان‌بندی دقیق هنگام ثبت سفارش به‌صورت مکتوب اعلام می‌شود.",
+  },
+];
+
 export default async function HomePage() {
   const [rate, fees, latest, stats, brands] = await Promise.all([
     db.getRate(),
@@ -44,6 +80,7 @@ export default async function HomePage() {
 
   return (
     <>
+      <JsonLd data={faqSchema(HOME_FAQ)} />
       {/* HERO */}
       <section className="noise relative isolate -mt-[calc(var(--header-h)+env(safe-area-inset-top))] overflow-hidden pt-[calc(var(--header-h)+env(safe-area-inset-top)+2.5rem)] pb-16 sm:pb-24 lg:pt-[calc(var(--header-h)+env(safe-area-inset-top)+4rem)]">
         <div className="bg-grid absolute inset-0 -z-10" />
@@ -144,6 +181,42 @@ export default async function HomePage() {
             </StaggerItem>
           ))}
         </Stagger>
+      </section>
+
+      {/* SERVICES + KEYWORD CONTENT */}
+      <section className="mx-auto mt-20 max-w-7xl px-4 sm:mt-28 sm:px-6">
+        <Reveal>
+          <SectionTitle
+            center
+            eyebrow="خدمات ما"
+            title="خدمات وارداتی گاراژ"
+            text="از استعلام قیمت ماشین در دبی تا ترخیص و تحویل در ایران؛ همه‌ی مراحل در گاراژ انجام می‌شود."
+          />
+        </Reveal>
+        <Stagger className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {SERVICES.map((s) => (
+            <StaggerItem key={s.title} className="card-surface border-glow group rounded-3xl p-6 transition-transform duration-500 hover:-translate-y-1.5">
+              <span className="mb-4 grid size-12 place-items-center rounded-2xl bg-gold/12 text-gold transition-transform duration-500 group-hover:scale-110"><s.icon className="size-6" /></span>
+              <h3 className="mb-2 text-lg font-bold">{s.title}</h3>
+              <p className="text-sm leading-7 text-muted">{s.text}</p>
+            </StaggerItem>
+          ))}
+        </Stagger>
+        <Reveal delay={0.1}>
+          <p className="mx-auto mt-10 max-w-3xl text-center text-sm leading-8 text-muted">
+            اگر می‌خواهید بدانید قیمت ماشین موردنظرتان در دبی چقدر است،{" "}
+            <Link href="/#calculator" className="font-bold text-gold hover:underline">استعلام قیمت ماشین دبی</Link>{" "}
+            در گاراژ با نرخ روز درهم و تمام هزینه‌های واردات انجام می‌شود. برای پیگیری خودرویی که در مسیر واردات است هم می‌توانید از{" "}
+            <Link href="/vehicle-status" className="font-bold text-gold hover:underline">استعلام وضعیت خودرو</Link>{" "}
+            با شش رقم آخر شماره شاسی استفاده کنید.
+          </p>
+        </Reveal>
+      </section>
+
+      {/* FAQ */}
+      <section className="mx-auto mt-20 max-w-4xl px-4 sm:mt-28 sm:px-6">
+        <Reveal><SectionTitle center eyebrow="پرسش‌های متداول" title="سؤال‌های رایج درباره‌ی استعلام و واردات خودرو" /></Reveal>
+        <Reveal delay={0.1}><Faq items={HOME_FAQ} /></Reveal>
       </section>
 
       {/* CTA */}

@@ -4,6 +4,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { AlertTriangle, Calendar, ChevronLeft, Cog, Fuel, Gauge, MapPin, Palette, Users } from "lucide-react";
 import { db, vehicleTitle } from "@/lib/db";
+import type { Vehicle } from "@/lib/types";
 import { calcPrice } from "@/lib/pricing";
 import { FEE_CURRENCY_LABEL, FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, formatAed, formatDate, formatToman, toFa, toFaPlain } from "@/lib/format";
 import { Badge } from "@/components/ui";
@@ -30,22 +31,45 @@ export function generateStaticParams() {
 }
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 
+/** یکسان‌سازی فاصله‌ها و برشِ تمیزِ متن روی مرز واژه */
+const cleanText = (s: string) => s.replace(/\s+/g, " ").trim();
+
+const META_TAIL =
+  "استعلام قیمت در دبی و برآورد قیمت نهایی واردات از امارات به ایران با نرخ روز درهم، حمل بیمه‌شده و ترخیص تا تحویل.";
+
+/**
+ * توضیحات متا باید یکتا و بین ۷۰ تا ۱۶۵ نویسه باشد؛ وگرنه گوگل آن را ناقص
+ * نمایش می‌دهد یا خودش از متن صفحه می‌سازد.
+ */
+function metaDescription(v: Vehicle, title: string): string {
+  const own = cleanText(v.description || "");
+  let text = own ? cleanText(`${title}؛ ${own}`) : cleanText(`${title}؛ ${META_TAIL}`);
+  if (text.length < 70) text = cleanText(`${text} ${META_TAIL}`);
+  if (text.length <= 165) return text;
+  const cut = text.slice(0, 164).replace(/\s+\S*$/, "");
+  return `${(cut || text.slice(0, 164)).replace(/[\s،؛,.:-]+$/, "")}…`;
+}
+
+/** عنوان صفحه باید با پسوند «| گاراژ» زیر ۶۵ نویسه بماند. */
+function metaTitle(v: Vehicle): string {
+  const raw = cleanText(`${vehicleTitle(v)} — قیمت واردات از امارات`);
+  if (raw.length <= 55) return raw;
+  return raw.slice(0, 55).replace(/\s+\S*$/, "").replace(/[\s،؛,.:-]+$/, "");
+}
+
 /** در یک درخواست، generateMetadata و خود صفحه همین یک نتیجه را می‌خوانند (یک کوئری). */
-const load = cache(async (id: string) => {
-  const v = await db.getVehicle(id);
-  return v && v.isPublished ? v : null;
-});
+const load = cache(async (id: string) => db.getPublicVehicle(id));
 
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
   const v = await load((await params).id);
   if (!v) return { title: "خودرو پیدا نشد", robots: { index: false, follow: false } };
-  const title = `${vehicleTitle(v)} — واردات از امارات`;
+  const title = metaTitle(v);
   return pageMetadata(
     `/catalog/${v.id}`,
     {
       title,
-      description: v.description.slice(0, 160) || `${vehicleTitle(v)} — برآورد قیمت نهایی واردات از امارات به ایران با نرخ روز و تمام هزینه‌ها.`,
-      keywords: `${v.brand} ${v.model}، خرید ${v.model} از امارات، قیمت ${v.model}، واردات خودرو`,
+      description: metaDescription(v, `${v.brand} ${v.model} ${v.modelYear}`),
+      keywords: `${v.brand} ${v.model}، استعلام قیمت ${v.model}، خرید ${v.model} از دبی، قیمت ${v.model} در امارات، واردات خودرو`,
     },
     { images: v.images.slice(0, 4), ogType: "article" },
   );

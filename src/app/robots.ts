@@ -4,7 +4,14 @@ const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://trnm-east.ir").replac
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: [{ userAgent: "*", allow: "/", disallow: ["/admin", "/api/"] }],
+    rules: [
+      {
+        userAgent: "*",
+        allow: "/",
+        disallow: ["/admin", "/admin/", "/api/"],
+      },
+    ],
     sitemap: `${SITE}/sitemap.xml`,
+    host: SITE,
   };
 }

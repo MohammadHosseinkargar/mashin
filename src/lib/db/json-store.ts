@@ -9,7 +9,7 @@ import type {
   Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 import { emptyAggregate, fillDaily } from "../analytics";
-import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, vehicleTitle, type Store } from "./store";
+import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, hasBrokenPrice, vehicleTitle, type Store } from "./store";
 import { SEED_FEES, SEED_VEHICLES } from "./seed";
 
 interface DbFile {
@@ -165,6 +165,10 @@ export const jsonStore: Store = {
   async getVehicle(id) {
     return (await read()).vehicles.find((v) => v.id === id) ?? null;
   },
+  async getPublicVehicle(id) {
+    const v = (await read()).vehicles.find((x) => x.id === id) ?? null;
+    return v && v.isPublished && !hasBrokenPrice(v.aedPrice) ? v : null;
+  },
   createVehicle: (input: VehicleInput) =>
     mutate((db) => {
       const v: Vehicle = { ...input, id: randomUUID(), createdAt: now(), updatedAt: now() };
@@ -186,7 +190,7 @@ export const jsonStore: Store = {
       return db.vehicles.length < before;
     }),
   async listBrands(publishedOnly) {
-    const set = new Set((await read()).vehicles.filter((v) => !publishedOnly || v.isPublished).map((v) => v.brand));
+    const set = new Set((await read()).vehicles.filter((v) => !publishedOnly || (v.isPublished && !hasBrokenPrice(v.aedPrice))).map((v) => v.brand));
     return [...set].sort((a, b) => a.localeCompare(b, "fa"));
   },
   async listByExternalIds(ids) {
@@ -326,7 +330,7 @@ export const jsonStore: Store = {
     const db = await read();
     return {
       vehicles: db.vehicles.length,
-      published: db.vehicles.filter((v) => v.isPublished).length,
+      published: db.vehicles.filter((v) => v.isPublished && !hasBrokenPrice(v.aedPrice)).length,
       requests: db.requests.length,
       pendingRequests: db.requests.filter((r) => r.status === "pending").length,
     };

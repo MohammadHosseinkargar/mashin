@@ -53,13 +53,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     yearOnly: true,
     limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
   };
-  // کمینه و بیشینه‌ی قیمت کل کاتالوگ (مستقل از فیلترهای فعلی) برای اسلایدر بازه‌ی قیمت
-  const boundsBase: VehicleQuery = { publishedOnly: true, yearMin: 2022, yearMax: 9999, yearOnly: true, limit: 1, offset: 0 };
-  const [{ items, total }, rate, fees, brands, cheapest, priciest] = await Promise.all([
+  const [{ items, total }, rate, fees, brands] = await Promise.all([
     db.listVehicles(query), db.getRate(), db.listFees().then((f) => f.filter((x) => x.isEnabled)), db.listBrands(true),
-    db.listVehicles({ ...boundsBase, sort: "price_asc" }), db.listVehicles({ ...boundsBase, sort: "price_desc" }),
   ]);
-  const priceBounds = { min: cheapest.items[0]?.aedPrice ?? 0, max: priciest.items[0]?.aedPrice ?? 0 };
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const href = (p: number) => {
     const next = new URLSearchParams();
@@ -71,7 +67,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
       <Reveal><SectionTitle as="h1" eyebrow="کاتالوگ" title="خودروهای آماده‌ی واردات" text="خودروی دلخواهتان را پیدا کنید؛ قیمت نهایی با نرخ روز و تمام هزینه‌ها محاسبه شده است." /></Reveal>
-      <Suspense fallback={<div className="skeleton h-40 rounded-3xl" />}><CatalogFilters brands={brands} total={total} priceBounds={priceBounds} rate={rate.rate} fees={fees} /></Suspense>
+      <Suspense fallback={<div className="skeleton h-40 rounded-3xl" />}><CatalogFilters brands={brands} total={total} rate={rate.rate} fees={fees} /></Suspense>
 
       <div className="mt-6 overflow-x-clip">
         {items.length === 0 ? (

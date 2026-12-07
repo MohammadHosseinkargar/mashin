@@ -5,47 +5,104 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Input, Select } from "./ui";
-import { FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, cn, compactToman, formatAed } from "@/lib/format";
-import { calcPrice } from "@/lib/pricing";
+import { FUEL_LABEL, STATUS_LABEL, TRANS_LABEL, cn, compactToman, toEnDigits } from "@/lib/format";
+import { aedForTotalToman, calcPrice } from "@/lib/pricing";
 import type { ImportFee } from "@/lib/types";
 
-/** گام اسلایدر (درهم): حدود ۱۰۰ گام بین کمینه و بیشینه */
-function priceStep(min: number, max: number) {
-  const raw = (max - min) / 100;
-  return [100, 500, 1000, 2500, 5000, 10000, 25000, 50000].find((n) => n >= raw) ?? 100000;
-}
+/** بازه‌ی قیمت روی «قیمت نهایی تحویل» به تومان */
+const PRICE_TOMAN_MIN = 1_000_000_000;
+const PRICE_TOMAN_MAX = 300_000_000_000;
 
-/** اسلایدر دوسَره‌ی بازه‌ی قیمت؛ مقدارها درهم‌اند ولی به‌صورت قیمت نهایی (تومان) نمایش داده می‌شوند. */
-function PriceRange({ min, max, rate, fees, initialLo, initialHi, onCommit }: {
-  min: number; max: number; rate: number; fees: ImportFee[]; initialLo: number; initialHi: number;
-  onCommit: (lo: number | null, hi: number | null) => void;
+/** بازه‌ی قیمت با دو ورودی دستی؛ کاربر بر حسب قیمت نهایی می‌نویسد و فیلتر با معادل درهمی کار می‌کند. */
+function PriceInputs({
+  rate,
+  fees,
+  initialLo,
+  initialHi,
+  onCommit,
+}: {
+  rate: number;
+  fees: ImportFee[];
+  initialLo: number;
+  initialHi: number;
+  onCommit: (lo: string | null, hi: string | null) => void;
 }) {
-  const step = priceStep(min, max);
-  const [lo, setLo] = useState(Math.min(Math.max(initialLo, min), max));
-  const [hi, setHi] = useState(Math.min(Math.max(initialHi, min), max));
-  const label = (aed: number) => (rate > 0 ? compactToman(calcPrice(aed, rate, fees).totalToman) : formatAed(aed));
-  const pct = (v: number) => ((v - min) / (max - min)) * 100;
-  const commit = () => onCommit(lo <= min ? null : lo, hi >= max ? null : hi);
+  const toman = rate > 0;
+  const enabledFees = fees.filter((f) => f.isEnabled);
+  const unit = toman ? "میلیارد تومان" : "درهم";
+
+  /** مقدار درهمیِ فیلتر → چیزی که در ورودی نمایش داده می‌شود */
+  const toField = (aed: number) => {
+    if (!aed) return "";
+    if (!toman) return String(Math.round(aed));
+    const total = calcPrice(aed, rate, enabledFees).totalToman;
+    return total ? String(Math.round((total / 1e9) * 100) / 100) : "";
+  };
+  const [lo, setLo] = useState(toField(initialLo));
+  const [hi, setHi] = useState(toField(initialHi));
+
+  const parse = (v: string) => {
+    const n = Number(toEnDigits(v).replace(/٫/g, ".").replace(/[^\d.]/g, ""));
+    return Number.isFinite(n) && n > 0 ? n : NaN;
+  };
+  /** مقدار ورودی → پارامتر درهمی فیلتر (خالی یعنی بدون فیلتر) */
+  const toParam = (raw: string) => {
+    const n = parse(raw);
+    if (!Number.isFinite(n)) return null;
+    const aed = toman ? aedForTotalToman(n * 1e9, rate, enabledFees) : Math.round(n);
+    return aed > 0 ? String(aed) : null;
+  };
+
+  const loN = parse(lo);
+  const hiN = parse(hi);
+  const badRange = Number.isFinite(loN) && Number.isFinite(hiN) && loN > hiN;
+  const commit = () => {
+    if (badRange) return;
+    onCommit(toParam(lo), toParam(hi));
+  };
+
+  const field = (value: string, set: (v: string) => void, label: string, placeholder: string) => (
+    <label className="min-w-0 space-y-1.5">
+      <span className="block text-xs text-faint">{label}</span>
+      <div className="flex items-center gap-2">
+        <Input
+          dir="ltr"
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => set(e.target.value.replace(/[^\d.,٫۰-۹]/g, ""))}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          placeholder={placeholder}
+          aria-label={label}
+          className="h-11 min-w-0 flex-1 text-start"
+        />
+        <span className="shrink-0 text-xs text-faint">{unit}</span>
+      </div>
+    </label>
+  );
 
   return (
-    <div className="mt-4 rounded-2xl border border-line bg-white/[0.02] p-4" onPointerUp={commit} onKeyUp={commit}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <span className="text-sm font-bold">بازه‌ی قیمت <span className="text-xs font-normal text-faint">(قیمت نهایی تحویل)</span></span>
-        <span className="text-sm font-bold text-gold">{label(lo)} <span className="px-1 text-faint">تا</span> {label(hi)}</span>
+    <div className="mt-4 rounded-2xl border border-line bg-white/[0.02] p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-bold">
+          بازه‌ی قیمت <span className="text-xs font-normal text-faint">(قیمت نهایی تحویل)</span>
+        </span>
+        {toman && (
+          <span className="text-[11px] text-faint">
+            بین {compactToman(PRICE_TOMAN_MIN)} تا {compactToman(PRICE_TOMAN_MAX)}
+          </span>
+        )}
       </div>
-      <div className="range-dual relative h-7" dir="rtl">
-        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-surface-3" />
-        <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-gradient-to-l from-gold to-amber" style={{ insetInlineStart: `${pct(lo)}%`, insetInlineEnd: `${100 - pct(hi)}%` }} />
-        <input type="range" aria-label="حداقل قیمت" min={min} max={max} step={step} value={lo} onChange={(e) => setLo(Math.min(Number(e.target.value), hi - step))} />
-        <input type="range" aria-label="حداکثر قیمت" min={min} max={max} step={step} value={hi} onChange={(e) => setHi(Math.max(Number(e.target.value), lo + step))} />
+      <div className="grid grid-cols-2 gap-3">
+        {field(lo, setLo, "از", toman ? "۱" : "0")}
+        {field(hi, setHi, "تا", toman ? "۳۰۰" : "0")}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] text-faint"><span>{label(min)}</span><span>{label(max)}</span></div>
+      {badRange && <p className="mt-2 text-xs text-rose">مبلغ «از» باید کمتر از «تا» باشد.</p>}
     </div>
   );
 }
 
-
-export function CatalogFilters({ brands, total, priceBounds, rate, fees }: { brands: string[]; total: number; priceBounds: { min: number; max: number }; rate: number; fees: ImportFee[] }) {
+export function CatalogFilters({ brands, total, rate, fees }: { brands: string[]; total: number; rate: number; fees: ImportFee[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -114,17 +171,16 @@ export function CatalogFilters({ brands, total, priceBounds, rate, fees }: { bra
         </button>
       </div>
 
-      {priceBounds.max > priceBounds.min && (
-        <PriceRange
-          key={`${priceBounds.min}-${priceBounds.max}-${sp.get("priceMin") ?? ""}-${sp.get("priceMax") ?? ""}`}
-          min={priceBounds.min} max={priceBounds.max} rate={rate} fees={fees}
-          initialLo={Number(sp.get("priceMin")) || priceBounds.min} initialHi={Number(sp.get("priceMax")) || priceBounds.max}
-          onCommit={(lo, hi) => {
-            const a = lo === null ? null : String(lo), b = hi === null ? null : String(hi);
-            if (a !== (sp.get("priceMin") ?? null) || b !== (sp.get("priceMax") ?? null)) update({ priceMin: a, priceMax: b });
-          }}
-        />
-      )}
+      <PriceInputs
+        key={`${sp.get("priceMin") ?? ""}-${sp.get("priceMax") ?? ""}`}
+        rate={rate}
+        fees={fees}
+        initialLo={Number(sp.get("priceMin")) || 0}
+        initialHi={Number(sp.get("priceMax")) || 0}
+        onCommit={(lo, hi) => {
+          if (lo !== (sp.get("priceMin") ?? null) || hi !== (sp.get("priceMax") ?? null)) update({ priceMin: lo, priceMax: hi });
+        }}
+      />
 
       <AnimatePresence initial={false}>
         {open && (

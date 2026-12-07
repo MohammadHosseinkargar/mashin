@@ -5,8 +5,9 @@ import { vehiclePatchSchema } from "@/lib/validators";
 
 export const GET = route<IdCtx>(async (req, { params }) => {
   const { id } = await params;
-  const v = await db.getVehicle(id);
-  if (!v || (!v.isPublished && !(await isAdmin(req)))) return fail("خودرو پیدا نشد.", 404);
+  // بازدیدکننده فقط خودروی منتشرشده با قیمت سالم را می‌بیند؛ مدیر همه را (برای اصلاح)
+  const v = (await isAdmin(req)) ? await db.getVehicle(id) : await db.getPublicVehicle(id);
+  if (!v) return fail("خودرو پیدا نشد.", 404);
   return ok(v);
 });
 
