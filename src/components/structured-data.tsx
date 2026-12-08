@@ -8,7 +8,7 @@ export function JsonLd({ data }: { data: Record<string, unknown> | Record<string
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }
 
-const LOGO = absoluteUrl("/icon-512.png");
+const LOGO = absoluteUrl("/icon-192.png");
 
 /** کسب‌وکار واقعی: نمایشگاه/واردکننده‌ی خودرو (AutoDealer) همراه با اطلاعات تماس ثبت‌شده */
 export function organizationSchema(settings: SiteSettings) {

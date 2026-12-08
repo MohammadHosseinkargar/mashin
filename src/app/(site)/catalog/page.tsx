@@ -86,9 +86,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
             <Link aria-disabled={page <= 1} href={href(Math.max(1, page - 1))} className={cn("grid size-11 place-items-center rounded-xl border border-line transition hover:border-gold/50", page <= 1 && "pointer-events-none opacity-40")} aria-label="صفحه‌ی قبل"><ChevronRight className="size-5" /></Link>
             {pageWindow(page, pages).map((p, i) =>
               p === "gap" ? (
-                <span key={`gap-${i}`} aria-hidden className="size-11 place-items-center text-muted">…</span>
+                <span key={`gap-${i}`} aria-hidden className="grid size-11 place-items-center text-muted">…</span>
               ) : (
-                <Link key={p} href={href(p)} aria-current={p === page ? "page" : undefined} className={cn("size-11 place-items-center rounded-xl border text-sm font-bold transition", p === page ? "border-transparent bg-gradient-to-br from-gold to-amber text-[#1a1204]" : "border-line text-muted hover:border-gold/50 hover:text-ink")}>{toFa(p)}</Link>
+                <Link key={p} href={href(p)} aria-current={p === page ? "page" : undefined} className={cn("grid size-11 place-items-center rounded-xl border text-sm font-bold transition", p === page ? "border-transparent bg-gradient-to-br from-gold to-amber text-[#1a1204] shadow-[0_6px_18px_-6px_rgba(212,175,55,0.55)]" : "border-line text-muted hover:border-gold/50 hover:text-ink")}>{toFa(p)}</Link>
               )
             )}
             <Link aria-disabled={page >= pages} href={href(Math.min(pages, page + 1))} className={cn("grid size-11 place-items-center rounded-xl border border-line transition hover:border-gold/50", page >= pages && "pointer-events-none opacity-40")} aria-label="صفحه‌ی بعد"><ChevronLeft className="size-5" /></Link>
