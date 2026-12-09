@@ -235,6 +235,7 @@ const toFee = (r: Row): ImportFee => ({
 });
 const toRequest = (r: Row): ConsultationRequest => ({
   id: r.id, name: r.name, phone: r.phone, vehicleId: r.vehicle_id, vehicleTitle: r.vehicle_title,
+  vehicleSourceUrl: r.vehicle_source_url ?? null,
   message: r.message ?? "", status: r.status, submittedAt: iso(r.submitted_at),
 });
 const toSeoPage = (r: Row): SeoPageSetting => ({
@@ -481,7 +482,10 @@ export const pgStore: Store = {
   },
 
   async listRequests() {
-    return (await q<Row>("SELECT * FROM consultation_requests ORDER BY submitted_at DESC")).map(toRequest);
+    const rows = await q<Row>(
+      "SELECT cr.*, v.specifications->>'sourceUrl' AS vehicle_source_url FROM consultation_requests cr LEFT JOIN vehicles v ON v.id = cr.vehicle_id ORDER BY cr.submitted_at DESC"
+    );
+    return rows.map(toRequest);
   },
   async createRequest(input: ConsultationInput) {
     const vehicle = input.vehicleId ? await this.getVehicle(input.vehicleId) : null;
@@ -490,13 +494,23 @@ export const pgStore: Store = {
       [input.name, input.phone, vehicle?.id ?? null, vehicle ? vehicleTitle(vehicle) : null, input.message ?? ""],
     );
     invalidate("stats:");
-    return toRequest(rows[0]);
+    const r = toRequest(rows[0]);
+    r.vehicleSourceUrl = vehicle ? (String(vehicle.specifications?.sourceUrl ?? "") || null) : null;
+    return r;
   },
   async updateRequestStatus(id, status: RequestStatus) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const rows = await q<Row>("UPDATE consultation_requests SET status = $1 WHERE id = $2 RETURNING *", [status, id]);
+    const rows = await q<Row>(
+      "UPDATE consultation_requests SET status = $1 WHERE id = $2 RETURNING *",
+      [status, id],
+    );
+    if (!rows[0]) return null;
+    const enriched = await q<Row>(
+      "SELECT cr.*, v.specifications->>'sourceUrl' AS vehicle_source_url FROM consultation_requests cr LEFT JOIN vehicles v ON v.id = cr.vehicle_id WHERE cr.id = $1",
+      [id],
+    );
     invalidate("stats:");
-    return rows[0] ? toRequest(rows[0]) : null;
+    return enriched[0] ? toRequest(enriched[0]) : toRequest(rows[0]);
   },
   async deleteRequest(id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;

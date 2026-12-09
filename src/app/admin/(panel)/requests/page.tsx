@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { Car, Inbox, MessageCircle, Phone, Trash2 } from "lucide-react";
+import { Car, ExternalLink, Inbox, MessageCircle, Phone, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin-shell";
@@ -76,6 +76,12 @@ export default function RequestsPage() {
                   {r.vehicleId ? (
                     <Link href={`/catalog/${r.vehicleId}`} target="_blank" rel="noopener noreferrer" className="underline decoration-gold/40 underline-offset-4 hover:decoration-gold">{r.vehicleTitle}<span className="ms-1.5 text-xs text-muted">(مشاهده‌ی خودرو)</span></Link>
                   ) : r.vehicleTitle}
+                  {r.vehicleSourceUrl && (
+                    <a href={r.vehicleSourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-gold/30 px-2 py-0.5 text-xs text-gold hover:border-gold/60 hover:bg-gold/5">
+                      <ExternalLink className="size-3" />
+                      لینک اصلی آگهی در دبی
+                    </a>
+                  )}
                 </p>
               )}
               {r.message && <p className="whitespace-pre-line rounded-xl bg-white/4 p-3 text-sm leading-7">{r.message}</p>}

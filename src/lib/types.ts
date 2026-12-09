@@ -51,6 +51,8 @@ export interface ConsultationRequest {
   phone: string;
   vehicleId: string | null;
   vehicleTitle: string | null;
+  /** لینک آگهی اصلی در دبی (در صورت وجود) */
+  vehicleSourceUrl: string | null;
   message: string;
   status: RequestStatus;
   submittedAt: string;

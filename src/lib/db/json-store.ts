@@ -232,7 +232,14 @@ export const jsonStore: Store = {
     }),
 
   async listRequests() {
-    return [...(await read()).requests].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+    const db = await read();
+    const byId = new Map(db.vehicles.map((v) => [v.id, v]));
+    return [...db.requests]
+      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
+      .map((r) => ({
+        ...r,
+        vehicleSourceUrl: r.vehicleId ? (byId.get(r.vehicleId)?.specifications?.sourceUrl ? String(byId.get(r.vehicleId)!.specifications.sourceUrl) : null) : null,
+      }));
   },
   createRequest: (input: ConsultationInput) =>
     mutate((db) => {
@@ -244,6 +251,7 @@ export const jsonStore: Store = {
         message: input.message ?? "",
         vehicleId: vehicle?.id ?? null,
         vehicleTitle: vehicle ? vehicleTitle(vehicle) : null,
+        vehicleSourceUrl: vehicle ? (String(vehicle.specifications?.sourceUrl ?? "") || null) : null,
         status: "pending",
         submittedAt: now(),
       };
@@ -255,6 +263,10 @@ export const jsonStore: Store = {
       const r = db.requests.find((x) => x.id === id);
       if (!r) return null;
       r.status = status;
+      if (r.vehicleSourceUrl === undefined) {
+        const v = r.vehicleId ? db.vehicles.find((x) => x.id === r.vehicleId) : undefined;
+        r.vehicleSourceUrl = v ? (String(v.specifications?.sourceUrl ?? "") || null) : null;
+      }
       return r;
     }),
   deleteRequest: (id) =>
