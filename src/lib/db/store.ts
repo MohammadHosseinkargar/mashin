@@ -2,7 +2,7 @@ import type {
   AnalyticsAggregate, AnalyticsEvent, AnalyticsRealtime, ConsultationInput, ConsultationRequest,
   ExchangeRate, ImportFee, ImportFeeInput, ImportSettings, RequestStatus, SeoIntegrations, SeoPageInput,
   SeoPageSetting, SiteSettings, TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
-  Vehicle, VehicleInput, VehicleQuery,
+  TransportRequest, TransportRequestInput, Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 
 export interface Stats {
@@ -38,6 +38,11 @@ export interface Store {
   createRequest(input: ConsultationInput): Promise<ConsultationRequest>;
   updateRequestStatus(id: string, status: RequestStatus): Promise<ConsultationRequest | null>;
   deleteRequest(id: string): Promise<boolean>;
+
+  listTransportRequests(): Promise<TransportRequest[]>;
+  createTransportRequest(input: TransportRequestInput): Promise<TransportRequest>;
+  updateTransportRequestStatus(id: string, status: RequestStatus): Promise<TransportRequest | null>;
+  deleteTransportRequest(id: string): Promise<boolean>;
 
   getSettings(): Promise<SiteSettings>;
   saveSettings(patch: Partial<Omit<SiteSettings, "updatedAt">>): Promise<SiteSettings>;

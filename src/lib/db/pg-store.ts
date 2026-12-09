@@ -4,7 +4,7 @@ import type {
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
   RequestStatus, SeoIntegrations, SeoPageInput, SeoPageSetting, SiteSettings,
   TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
-  Vehicle, VehicleInput, VehicleQuery,
+  TransportRequest, TransportRequestInput, Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 import { emptyAggregate, fillDaily } from "../analytics";
 import { DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, hasBrokenPrice, vehicleTitle, type Store } from "./store";
@@ -65,6 +65,20 @@ CREATE TABLE IF NOT EXISTS consultation_requests (
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_requests_submitted ON consultation_requests(submitted_at DESC);
+
+CREATE TABLE IF NOT EXISTS transport_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  car_model VARCHAR(200) NOT NULL,
+  model_year INTEGER NOT NULL,
+  condition VARCHAR(20) NOT NULL,
+  city VARCHAR(40) NOT NULL,
+  fee_aed NUMERIC(14,2) NOT NULL DEFAULT 0,
+  owner_name VARCHAR(200) NOT NULL,
+  owner_phone VARCHAR(50) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_transport_requests_submitted ON transport_requests(submitted_at DESC);
 
 CREATE TABLE IF NOT EXISTS app_kv (
   key TEXT PRIMARY KEY,
@@ -237,6 +251,11 @@ const toRequest = (r: Row): ConsultationRequest => ({
   id: r.id, name: r.name, phone: r.phone, vehicleId: r.vehicle_id, vehicleTitle: r.vehicle_title,
   vehicleSourceUrl: r.vehicle_source_url ?? null,
   message: r.message ?? "", status: r.status, submittedAt: iso(r.submitted_at),
+});
+const toTransportRequest = (r: Row): TransportRequest => ({
+  id: r.id, carModel: r.car_model, modelYear: Number(r.model_year), condition: r.condition,
+  city: r.city, feeAed: Number(r.fee_aed), ownerName: r.owner_name, ownerPhone: r.owner_phone,
+  status: r.status, submittedAt: iso(r.submitted_at),
 });
 const toSeoPage = (r: Row): SeoPageSetting => ({
   path: r.path, title: r.title ?? "", description: r.description ?? "", keywords: r.keywords ?? "",
@@ -515,6 +534,31 @@ export const pgStore: Store = {
   async deleteRequest(id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
     const done = (await q("DELETE FROM consultation_requests WHERE id = $1 RETURNING id", [id])).length > 0;
+    invalidate("stats:");
+    return done;
+  },
+
+  async listTransportRequests() {
+    const rows = await q<Row>("SELECT * FROM transport_requests ORDER BY submitted_at DESC");
+    return rows.map(toTransportRequest);
+  },
+  async createTransportRequest(input: TransportRequestInput) {
+    const rows = await q<Row>(
+      "INSERT INTO transport_requests (car_model, model_year, condition, city, fee_aed, owner_name, owner_phone) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+      [input.carModel, input.modelYear, input.condition, input.city, input.feeAed, input.ownerName, input.ownerPhone],
+    );
+    invalidate("stats:");
+    return toTransportRequest(rows[0]);
+  },
+  async updateTransportRequestStatus(id, status: RequestStatus) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const rows = await q<Row>("UPDATE transport_requests SET status = $1 WHERE id = $2 RETURNING *", [status, id]);
+    invalidate("stats:");
+    return rows[0] ? toTransportRequest(rows[0]) : null;
+  },
+  async deleteTransportRequest(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    const done = (await q("DELETE FROM transport_requests WHERE id = $1 RETURNING id", [id])).length > 0;
     invalidate("stats:");
     return done;
   },

@@ -6,7 +6,7 @@ import type {
   ConsultationInput, ConsultationRequest, ExchangeRate, ImportFee, ImportFeeInput, ImportSettings,
   RequestStatus, SeoIntegrations, SeoPageInput, SeoPageSetting, SiteSettings,
   TrackedVehicle, TrackedVehicleInput, TrackedVehicleQuery,
-  Vehicle, VehicleInput, VehicleQuery,
+  TransportRequest, TransportRequestInput, Vehicle, VehicleInput, VehicleQuery,
 } from "../types";
 import { emptyAggregate, fillDaily } from "../analytics";
 import { applyTrackedQuery, applyVehicleQuery, DEFAULT_IMPORT_SETTINGS, DEFAULT_SEO_INTEGRATIONS, DEFAULT_SETTINGS, hasBrokenPrice, vehicleTitle, type Store } from "./store";
@@ -16,6 +16,7 @@ interface DbFile {
   vehicles: Vehicle[];
   fees: ImportFee[];
   requests: ConsultationRequest[];
+  transportRequests: TransportRequest[];
   rate: ExchangeRate;
   settings: SiteSettings;
   importSettings: ImportSettings;
@@ -41,6 +42,7 @@ function seed(): DbFile {
     })),
     fees: SEED_FEES.map((f) => ({ ...f, id: randomUUID(), createdAt: t })),
     requests: [],
+    transportRequests: [],
     rate: { rate: 17000, source: "مقدار نمونه (دستی)", isManual: true, lastUpdated: t },
     settings: { ...DEFAULT_SETTINGS, updatedAt: t },
     importSettings: { ...DEFAULT_IMPORT_SETTINGS },
@@ -54,6 +56,7 @@ function seed(): DbFile {
 /** فایل‌های ساخته‌شده با نسخه‌های قبلی، آرایه‌ی خودروهای قابل استعلام را ندارند. */
 function normalize(db: DbFile): DbFile {
   if (!Array.isArray(db.trackedVehicles)) db.trackedVehicles = [];
+  if (!Array.isArray(db.transportRequests)) db.transportRequests = [];
   if (!Array.isArray(db.analyticsEvents)) db.analyticsEvents = [];
   if (!Array.isArray(db.seoPages)) db.seoPages = [];
   if (!db.seoIntegrations || typeof db.seoIntegrations !== "object") {
@@ -274,6 +277,34 @@ export const jsonStore: Store = {
       const before = db.requests.length;
       db.requests = db.requests.filter((r) => r.id !== id);
       return db.requests.length < before;
+    }),
+
+  async listTransportRequests() {
+    return [...(await read()).transportRequests].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  },
+  createTransportRequest: (input: TransportRequestInput) =>
+    mutate((db) => {
+      const r: TransportRequest = {
+        ...input,
+        id: randomUUID(),
+        status: "pending",
+        submittedAt: now(),
+      };
+      db.transportRequests.unshift(r);
+      return r;
+    }),
+  updateTransportRequestStatus: (id, status: RequestStatus) =>
+    mutate((db) => {
+      const r = db.transportRequests.find((x) => x.id === id);
+      if (!r) return null;
+      r.status = status;
+      return r;
+    }),
+  deleteTransportRequest: (id) =>
+    mutate((db) => {
+      const before = db.transportRequests.length;
+      db.transportRequests = db.transportRequests.filter((r) => r.id !== id);
+      return db.transportRequests.length < before;
     }),
 
   async getSettings() {

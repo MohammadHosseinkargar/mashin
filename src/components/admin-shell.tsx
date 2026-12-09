@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { BarChart3, Car, Coins, DollarSign, Download, ExternalLink, Globe, Inbox, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, X } from "lucide-react";
+import { BarChart3, Car, Coins, DollarSign, Download, ExternalLink, Globe, Inbox, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, Truck, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/admin/tracked-vehicles", label: "مدیریت خودروها", icon: PackageSearch },
   { href: "/admin/remote-cars", label: "ماشین‌های API", icon: Globe },
   { href: "/admin/requests", label: "درخواست‌ها", icon: Inbox },
+  { href: "/admin/transport-requests", label: "درخواست‌های حمل", icon: Truck },
   { href: "/admin/exchange-rate", label: "نرخ ارز", icon: DollarSign },
   { href: "/admin/fees", label: "هزینه‌های واردات", icon: Coins },
   { href: "/admin/imports", label: "همگام‌سازی", icon: Download },

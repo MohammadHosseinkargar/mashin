@@ -284,6 +284,7 @@ export interface SeoPageSetting {
 /** ورودی ویرایش سئوی صفحه */
 export type SeoPageInput = Omit<SeoPageSetting, "updatedAt">;
 
+
 /** شناسه‌های غیرمحرمانه‌ی سرویس‌های گوگل (کلیدهای خصوصی فقط در متغیرهای محیطی سرور هستند) */
 export interface SeoIntegrations {
   gscSiteUrl: string;
@@ -292,3 +293,43 @@ export interface SeoIntegrations {
   pageSpeedUrl: string;
   updatedAt: string;
 }
+
+/* ---------- درخواست حمل از دبی ---------- */
+export type TransportCondition = "zero" | "used";
+export type TransportCity = "chabahar" | "milk" | "anzali" | "sarkhs";
+
+export interface TransportCityOption {
+  key: TransportCity;
+  label: string;
+  fee: number;
+}
+
+export const TRANSPORT_CITIES: TransportCityOption[] = [
+  { key: "chabahar", label: "منطقه آزاد چابهار", fee: 3500 },
+  { key: "milk", label: "منطقه آزاد میلک (زابل)", fee: 4500 },
+  { key: "anzali", label: "منطقه آزاد انزلی", fee: 4500 },
+  { key: "sarkhs", label: "منطقه آزاد سرخس", fee: 4000 },
+];
+
+export function transportCityLabel(key: string): string {
+  return TRANSPORT_CITIES.find((c) => c.key === key)?.label ?? key;
+}
+
+export function transportCityFee(key: string): number {
+  return TRANSPORT_CITIES.find((c) => c.key === key)?.fee ?? 0;
+}
+
+export interface TransportRequest {
+  id: string;
+  carModel: string;
+  modelYear: number;
+  condition: TransportCondition;
+  city: TransportCity;
+  feeAed: number;
+  ownerName: string;
+  ownerPhone: string;
+  status: RequestStatus;
+  submittedAt: string;
+}
+
+export type TransportRequestInput = Omit<TransportRequest, "id" | "status" | "submittedAt">;

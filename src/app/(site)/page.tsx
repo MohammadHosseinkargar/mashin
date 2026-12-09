@@ -1,6 +1,6 @@
 import { ArrowLeft, BadgeCheck, Calculator, FileCheck2, Handshake, Search, ShieldCheck, Ship, Sparkles, Wallet } from "lucide-react";
 import { db } from "@/lib/db";
-import { Button, LinkButton, SectionTitle } from "@/components/ui";
+import { LinkButton, SectionTitle } from "@/components/ui";
 import { CountUp, Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { HeroScene } from "@/components/hero-scene";
 import { VehicleCard } from "@/components/vehicle-card";
@@ -97,7 +97,7 @@ export default async function HomePage() {
             <Reveal delay={0.3}>
               <div className="flex flex-wrap gap-3">
                 <LinkButton href="/catalog" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5">مشاهده‌ی کاتالوگ<ArrowLeft className="size-5" /></LinkButton>
-                <Button variant="secondary" size="lg" disabled aria-disabled="true" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Ship className="size-5" />درخواست حمل از دبی<span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-ink">به زودی</span></Button>
+                <LinkButton href="/transport-request" variant="secondary" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Ship className="size-5" />درخواست حمل از دبی</LinkButton>
                 <LinkButton href="/#calculator" variant="outline" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Calculator className="size-5" />محاسبه‌ی قیمت</LinkButton>
               </div>
             </Reveal>

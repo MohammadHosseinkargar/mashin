@@ -40,6 +40,16 @@
   --nav-h: 4rem;
 }
 
+/* سازگاری با مرورگرهای قدیمی‌تر: گرادیان‌ها بدون فضای رنگ oklab رندر شوند تا پس‌زمینه زرد/گرادیان ناپدید نشود */
+.bg-gradient-to-b, .bg-linear-to-b { --tw-gradient-position: to bottom; }
+.bg-gradient-to-bl, .bg-linear-to-bl { --tw-gradient-position: to bottom left; }
+.bg-gradient-to-br, .bg-linear-to-br { --tw-gradient-position: to bottom right; }
+.bg-gradient-to-l, .bg-linear-to-l { --tw-gradient-position: to left; }
+.bg-gradient-to-r, .bg-linear-to-r { --tw-gradient-position: to right; }
+.bg-gradient-to-t, .bg-linear-to-t { --tw-gradient-position: to top; }
+.bg-gradient-to-tl, .bg-linear-to-tl { --tw-gradient-position: to top left; }
+.bg-gradient-to-tr, .bg-linear-to-tr { --tw-gradient-position: to top right; }
+
 html {
   color-scheme: dark;
   overflow-x: clip;

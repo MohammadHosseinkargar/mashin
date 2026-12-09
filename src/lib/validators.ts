@@ -79,6 +79,19 @@ export const requestSchema = z.object({
 
 export const requestStatusSchema = z.object({ status: z.enum(["pending", "contacted", "converted"]) });
 
+export const transportRequestSchema = z.object({
+  carModel: z.string().trim().min(1, "مدل خودرو را وارد کنید").max(200),
+  modelYear: z.number().int().min(2022, "سال ساخت باید بین ۲۰۲۲ تا ۲۰۲۷ باشد").max(2027, "سال ساخت باید بین ۲۰۲۲ تا ۲۰۲۷ باشد"),
+  condition: z.enum(["zero", "used"], { message: "وضعیت معتبر نیست" }),
+  city: z.enum(["chabahar", "milk", "anzali", "sarkhs"], { message: "شهر معتبر نیست" }),
+  feeAed: z.number().min(0),
+  ownerName: z.string().trim().min(2, "نام مالک را وارد کنید").max(120),
+  ownerPhone: z
+    .string()
+    .transform((s) => toEnDigits(s).replace(/[\s\-()]/g, ""))
+    .refine((s) => /^\+?\d{10,15}$/.test(s), "شماره تماس معتبر نیست"),
+});
+
 const rowNumberField = z.preprocess(
   (v) => {
     if (v === "" || v === null) return undefined;
