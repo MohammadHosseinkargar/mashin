@@ -24,7 +24,7 @@
   --animate-shimmer: shimmer 2.2s linear infinite;
   --animate-pulse-glow: pulse-glow 3.2s ease-in-out infinite;
   --animate-wheel: spin 0.7s linear infinite;
-  --animate-marquee: marquee 38s linear infinite;
+  --animate-marquee: marquee 700s linear infinite;
   --animate-rise: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 
   @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-14px) } }

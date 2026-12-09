@@ -143,7 +143,7 @@ export function applyTrackedQuery(all: TrackedVehicle[], q: TrackedVehicleQuery 
 
 export const DEFAULT_SETTINGS: Omit<SiteSettings, "updatedAt"> = {
   siteTitle: "گاراژ",
-  siteDescription: "گاراژ؛ واردات خودرو از امارات با قیمت شفاف، حمل مطمئن و پیگیری تا ترخیص، از دروازه‌ی جنوب‌شرق ایران.",
+  siteDescription: "گاراژ؛ واردات خودرو از امارات با قیمت شفاف، حمل مطمئن و پیگیری تا تحویل به سراسر ایران ویژه کلیه مناطق آزاد.",
   whatsappNumber: "",
   whatsappMessage: "سلام، برای مشاوره‌ی خرید خودرو از امارات پیام می‌دهم.",
   contactEmail: "",

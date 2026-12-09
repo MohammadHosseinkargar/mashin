@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Car, Inbox, MessageCircle, Phone, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -69,7 +70,14 @@ export default function RequestsPage() {
                 </div>
               </div>
               <p className="text-sm text-muted" dir="ltr" style={{ textAlign: "right" }}>{r.phone}</p>
-              {r.vehicleTitle && <p className="flex items-center gap-2 text-sm text-gold"><Car className="size-4" />{r.vehicleTitle}</p>}
+              {r.vehicleTitle && (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-gold">
+                  <Car className="size-4" />
+                  {r.vehicleId ? (
+                    <Link href={`/catalog/${r.vehicleId}`} target="_blank" rel="noopener noreferrer" className="underline decoration-gold/40 underline-offset-4 hover:decoration-gold">{r.vehicleTitle}<span className="ms-1.5 text-xs text-muted">(مشاهده‌ی خودرو)</span></Link>
+                  ) : r.vehicleTitle}
+                </p>
+              )}
               {r.message && <p className="whitespace-pre-line rounded-xl bg-white/4 p-3 text-sm leading-7">{r.message}</p>}
             </motion.div>
           ))}
