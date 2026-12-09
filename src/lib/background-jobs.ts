@@ -108,9 +108,9 @@ function startRemoteCarsLoop() {
       const r = await syncRemoteCars();
       if (r.notModified) {
         console.log("[jobs:remote-cars] فید ماشین‌ها تغییری نکرد؛ رد شد.");
-      } else if (r.created || r.updated || r.failed) {
+      } else if (r.created || r.updated || r.failed || r.removed || r.hiddenForeign) {
         console.log(
-          `[jobs:remote-cars] ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر، ${r.failed} خطا (از ${r.total})`
+          `[jobs:remote-cars] ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر، ${r.removed} ناموجود شد، ${r.hiddenForeign} از منبع دیگر پنهان شد، ${r.failed} خطا (از ${r.total})`
         );
         if (r.errors.length) console.warn("[jobs:remote-cars] نمونهٔ خطاها:", r.errors.join(" | "));
       }

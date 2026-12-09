@@ -165,6 +165,9 @@ export default function ImportsPage() {
         title="همگام‌سازی خودروها"
         text="دریافت خودکار همه‌ی آگهی‌های Dubicars (عکس، قیمت و مشخصات) و انتشار مستقیم در کاتالوگ؛ صفحه‌ها با cursor چرخه‌ای پیش می‌روند. برای به‌روزرسانی خودکار هر ۱۰ دقیقه، listings:worker را اجرا کنید."
       />
+      <p className="mb-5 max-w-4xl rounded-xl bg-gold/10 p-4 text-sm leading-6 text-gold">
+        همگام‌سازی Dubicars و دریافت Apify خاموش است؛ خودروها فقط از API سرور راه دور وارد می‌شوند (صفحه‌ی «ماشین‌های API»).
+      </p>
       <div className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <section className="card-surface space-y-5 rounded-3xl p-6">
           <div className="flex items-center justify-between"><div><h2 className="font-black">فعال‌سازی</h2><p className="mt-1 text-xs text-muted">برای اجرای همگام‌سازی باید فعال باشد.</p></div><Switch checked={data.enabled} onChange={toggle} label="فعال‌سازی همگام‌سازی" /></div>

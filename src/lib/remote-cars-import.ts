@@ -1,10 +1,13 @@
 import "server-only";
 
+import { BLOCKED_LISTING_SOURCES, REMOTE_CARS_SOURCE } from "@/lib/car-source-policy";
 import { db } from "@/lib/db";
 import { fetchAllRemoteCars } from "@/lib/remote-cars";
-import type { VehicleInput } from "@/lib/types";
+import type { Vehicle, VehicleInput } from "@/lib/types";
 
-const SOURCE = "remote-cars-api";
+const SOURCE = REMOTE_CARS_SOURCE;
+/** سقف هر صفحه در دیتابیس پستگرس ۵۰۰ است؛ برای دیدن همه‌ی رکوردها صفحه‌به‌صفحه می‌خوانیم. */
+const LIST_PAGE = 500;
 
 /** سقف ستون‌های دیتابیس: brand = VARCHAR(100) و model = VARCHAR(200). */
 const BRAND_MAX = 100;
@@ -238,11 +241,56 @@ export interface RemoteImportResult {
   duplicates: number;
   /** خودروهایی که از منبع دیگری در سایت هستند؛ دست‌نخورده می‌مانند */
   skippedForeign: number;
+  /** خودروهای API که از فید حذف شده‌اند و «ناموجود» شدند */
+  removed: number;
+  /** خودروهای منابع دیگر (Dubicars/Apify) که از کاتالوگ پنهان شدند */
+  hiddenForeign: number;
   failed: number;
   total: number;
   dryRun: boolean;
   notModified: boolean;
   errors: string[];
+}
+
+/** همه‌ی خودروهای دیتابیس، صفحه‌به‌صفحه (سقف هر صفحه ۵۰۰ است). */
+async function listAllVehicles(): Promise<Vehicle[]> {
+  const all: Vehicle[] = [];
+  for (let offset = 0; offset < 200_000; offset += LIST_PAGE) {
+    const { items } = await db.listVehicles({ limit: LIST_PAGE, offset });
+    all.push(...items);
+    if (items.length < LIST_PAGE) break;
+  }
+  return all;
+}
+
+/**
+ * فید API تنها منبع حقیقت است:
+ * - هر خودروی API که در فید نیست «ناموجود» می‌شود (در سایت با برچسب ناموجود می‌ماند).
+ * - خودروهای Dubicars/Apify از کاتالوگ عمومی پنهان می‌شوند.
+ * خودروهای دستیِ مدیر (بدون source) دست‌نخورده می‌مانند.
+ */
+async function reconcileSources(liveIds: Set<string>): Promise<{ removed: number; hiddenForeign: number }> {
+  const all = await listAllVehicles();
+  let removed = 0;
+  let hiddenForeign = 0;
+  await Promise.all(
+    all.map(async (v) => {
+      const source = String(v.specifications.source ?? "");
+      if (source === SOURCE) {
+        if (liveIds.has(String(v.specifications.externalId ?? ""))) return;
+        if (v.status === "unavailable") return;
+        removed++;
+        await db.updateVehicle(v.id, { status: "unavailable" });
+        return;
+      }
+      if (BLOCKED_LISTING_SOURCES.includes(source)) {
+        if (!v.isPublished && v.status === "unavailable") return;
+        hiddenForeign++;
+        await db.updateVehicle(v.id, { status: "unavailable", isPublished: false });
+      }
+    })
+  );
+  return { removed, hiddenForeign };
 }
 
 /** ETag آخرین فید خوانده‌شده؛ اگر فید تغییر نکرده باشد کل دانلود رد می‌شود. */
@@ -265,7 +313,7 @@ export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolea
     const fetched = await fetchAllRemoteCars({ etag: dryRun || options.force ? null : lastEtag });
     const empty: RemoteImportResult = {
       created: 0, updated: 0, unchanged: 0, duplicates: 0,
-      skippedForeign: 0, failed: 0, total: 0, dryRun,
+      skippedForeign: 0, removed: 0, hiddenForeign: 0, failed: 0, total: 0, dryRun,
       notModified: fetched.notModified, errors: [],
     };
     if (fetched.notModified) return empty;
@@ -321,7 +369,15 @@ export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolea
     }
 
     // فقط وقتی همه‌ی رکوردها سالم ذخیره شدند ETag را نگه می‌داریم تا خطاها در اجرای بعدی دوباره تلاش شوند.
-    if (!dryRun && result.failed === 0) lastEtag = fetched.etag;
+    if (!dryRun && result.failed === 0) {
+      // فید خالی یعنی خطای منبع؛ در این حالت هیچ خودرویی «ناموجود» نمی‌شود.
+      if (seen.size > 0) {
+        const reconciled = await reconcileSources(seen);
+        result.removed = reconciled.removed;
+        result.hiddenForeign = reconciled.hiddenForeign;
+      }
+      lastEtag = fetched.etag;
+    }
 
     return result;
   } finally {

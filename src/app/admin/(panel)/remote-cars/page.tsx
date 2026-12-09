@@ -80,7 +80,7 @@ export default function RemoteCarsPage() {
   const autoImportRef = useRef(autoImport);
   useEffect(() => { autoImportRef.current = autoImport; }, [autoImport]);
   const [importBusy, setImportBusy] = useState(false);
-  const [importResult, setImportResult] = useState<{ created: number; updated: number; unchanged: number; total: number; dryRun: boolean } | null>(null);
+  const [importResult, setImportResult] = useState<{ created: number; updated: number; unchanged: number; removed: number; hiddenForeign: number; total: number; dryRun: boolean } | null>(null);
   const importedOnceRef = useRef(false);
   const [health, setHealth] = useState<{ ok?: boolean; cars?: number; updatedAt?: string; authRequired?: boolean; service?: string } | null>(null);
   const [query, setQuery] = useState("");
@@ -132,9 +132,11 @@ export default function RemoteCarsPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || "واردسازی انجام نشد");
-      const r = (json?.data ?? {}) as { created: number; updated: number; unchanged: number; total: number; dryRun: boolean };
+      const r = (json?.data ?? {}) as { created: number; updated: number; unchanged: number; removed: number; hiddenForeign: number; total: number; dryRun: boolean };
       setImportResult(r);
-      toast.success(`واردسازی: ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر (کل ${r.total}).`);
+      toast.success(
+        `واردسازی: ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.unchanged} بدون تغییر، ${r.removed ?? 0} ناموجود شد (کل ${r.total}).`
+      );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "واردسازی ناموفق بود.");
     } finally {
@@ -297,7 +299,7 @@ export default function RemoteCarsPage() {
         </Button>
         {importResult && (
           <span className="text-muted">
-            آخرین واردسازی: {importResult.created} جدید · {importResult.updated} به‌روزرسانی · {importResult.unchanged} بدون تغییر (کل {importResult.total})
+            آخرین واردسازی: {importResult.created} جدید · {importResult.updated} به‌روزرسانی · {importResult.unchanged} بدون تغییر · {importResult.removed ?? 0} ناموجود شد (کل {importResult.total})
           </span>
         )}
       </div>

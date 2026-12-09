@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
+import { LISTING_SOURCE_DISABLED_MESSAGE, ONLY_REMOTE_CARS_SOURCE } from "./car-source-policy";
 import { db } from "./db";
 import {
   DUBICARS_USER_AGENT,
@@ -263,6 +264,8 @@ function needsUpdate(v: Vehicle, next: VehicleInput): boolean {
  * به‌این‌ترتیب با هر اجرا بخشی از کل ۲۱هزار+ آگهی تازه می‌شود و چرخه‌ی کامل در چند اجرا تمام می‌شود.
  */
 export async function runSync(options: SyncOptions = {}): Promise<SyncResult> {
+  // خودروها فقط از API سرور راه دور می‌آیند؛ Dubicars خاموش است.
+  if (ONLY_REMOTE_CARS_SOURCE) throw new Error(LISTING_SOURCE_DISABLED_MESSAGE);
   const dryRun = Boolean(options.dryRun);
   const lane = options.lane ?? "cycle";
   const budget = clampInt(
@@ -460,6 +463,8 @@ export async function ingestListings(
   input: DubicarsListing[],
   options: IngestOptions = {}
 ): Promise<IngestResult> {
+  // آگهی‌های Dubicars/Apify/collector دیگر پذیرفته نمی‌شوند.
+  if (ONLY_REMOTE_CARS_SOURCE) throw new IngestError(LISTING_SOURCE_DISABLED_MESSAGE, 409);
   const dryRun = Boolean(options.dryRun);
   const seen = new Set<string>();
   const listings = input.filter((listing) => {
