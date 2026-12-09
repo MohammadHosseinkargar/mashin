@@ -14,6 +14,7 @@ const STATIC_PAGES: { path: string; entry: MetadataRoute.Sitemap[number] }[] = [
   { path: "/", entry: { url: `${SITE}/`, changeFrequency: "daily", priority: 1 } },
   { path: "/catalog", entry: { url: `${SITE}/catalog`, changeFrequency: "daily", priority: 0.9 } },
   { path: "/vehicle-status", entry: { url: `${SITE}/vehicle-status`, changeFrequency: "weekly", priority: 0.7 } },
+  { path: "/transport-request", entry: { url: `${SITE}/transport-request`, changeFrequency: "weekly", priority: 0.7 } },
   { path: "/about", entry: { url: `${SITE}/about`, changeFrequency: "monthly", priority: 0.6 } },
   { path: "/contact", entry: { url: `${SITE}/contact`, changeFrequency: "monthly", priority: 0.6 } },
   { path: "/privacy", entry: { url: `${SITE}/privacy`, changeFrequency: "yearly", priority: 0.3 } },

@@ -3,6 +3,7 @@ node_modules
 .data
 .env
 .env.local
+gaarazh-*.json
 public/uploads
 *.tsbuildinfo
 next-env.d.ts

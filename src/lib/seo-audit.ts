@@ -236,7 +236,7 @@ async function runAudit(origin: string): Promise<SeoAudit> {
   const notes: string[] = [];
 
   // صفحه‌های ثابت مهم + نمونه‌ای از خودروهای منتشرشده
-  const paths = ["/", "/catalog", "/about", "/contact", "/vehicle-status", "/privacy"];
+  const paths = ["/", "/catalog", "/about", "/contact", "/vehicle-status", "/privacy", "/transport-request"];
   try {
     const { items } = await db.listVehicles({ publishedOnly: true, limit: 3, sort: "newest" });
     for (const vehicle of items) paths.push(`/catalog/${vehicle.id}`);
@@ -286,9 +286,10 @@ async function runAudit(origin: string): Promise<SeoAudit> {
 
   // sitemap.xml
   const sitemapUrls = sitemapRes.body.match(/<loc>/g)?.length ?? 0;
+  const indexablePages = pages.filter((p) => !p.noindex);
   if (!sitemapRes.ok || !/<urlset|<sitemapindex/i.test(sitemapRes.body)) {
     checks.push(buildCheck("sitemap", "fail", "sitemap.xml در دسترس نیست یا معتبر نیست."));
-  } else if (sitemapUrls < pages.length) {
+  } else if (sitemapUrls < indexablePages.length) {
     checks.push(buildCheck("sitemap", "warn", `sitemap فقط ${sitemapUrls} آدرس دارد؛ صفحه‌های مهم سایت باید در آن باشند.`));
   } else {
     checks.push(buildCheck("sitemap", "pass", `sitemap معتبر است و ${sitemapUrls} آدرس در آن ثبت شده است.`));
