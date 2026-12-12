@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { Suspense } from "react";
 import { ChevronLeft, ChevronRight, SearchX } from "lucide-react";
 import { db } from "@/lib/db";
@@ -10,6 +11,7 @@ import { EmptyState, LinkButton, SectionTitle } from "@/components/ui";
 import { cn, toFa } from "@/lib/format";
 import { pageMetadata } from "@/lib/seo";
 import { managedPageDefaults } from "@/lib/seo-defaults";
+import { ensureRemoteCarsFresh } from "@/lib/remote-cars-import";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +58,11 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const [{ items, total }, rate, fees, brands] = await Promise.all([
     db.listVehicles(query), db.getRate(), db.listFees().then((f) => f.filter((x) => x.isEnabled)), db.listBrands(true),
   ]);
+  // بعد از ارسال پاسخ، اگر لیست ماشین‌های API کهنه باشد تازه می‌شود؛ پس سایت
+  // حتی بدون بازکردن پنل هم به‌روز می‌ماند.
+  after(async () => {
+    try { await ensureRemoteCarsFresh(); } catch { /* خطای منبع در لاگ پس‌زمینه می‌ماند */ }
+  });
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const href = (p: number) => {
     const next = new URLSearchParams();

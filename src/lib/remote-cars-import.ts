@@ -3,6 +3,7 @@ import "server-only";
 import { BLOCKED_LISTING_SOURCES, REMOTE_CARS_SOURCE } from "@/lib/car-source-policy";
 import { db } from "@/lib/db";
 import { fetchAllRemoteCars } from "@/lib/remote-cars";
+import { revalidatePublicPages } from "@/lib/revalidate";
 import type { Vehicle, VehicleInput } from "@/lib/types";
 
 const SOURCE = REMOTE_CARS_SOURCE;
@@ -299,6 +300,48 @@ let lastEtag: string | null = null;
 let running = false;
 
 /**
+ * زمان آخرین تلاش/موفقیت همگام‌سازی در globalThis نگه داشته می‌شود، چون Next
+ * گرافِ ماژولِ instrumentation و route/page ها را جدا می‌سازد.
+ */
+const g = globalThis as unknown as {
+  __remoteCarsSync?: { lastAttemptAt: number; lastSuccessAt: number };
+};
+
+function syncState(): { lastAttemptAt: number; lastSuccessAt: number } {
+  g.__remoteCarsSync ??= { lastAttemptAt: 0, lastSuccessAt: 0 };
+  return g.__remoteCarsSync;
+}
+
+/** کمترین فاصله‌ی دو تلاش پیاپی، تا هر بازدید صفحه یک همگام‌سازی تازه راه نیندازد. */
+const MIN_ATTEMPT_GAP_MS = 60_000;
+
+/**
+ * تازه‌سازی تنبل: هر درخواستی (صفحه‌ی سایت یا API) می‌تواند این را صدا بزند؛
+ * اگر از آخرین همگام‌سازی موفق بیش از maxAgeMs گذشته باشد یک همگام‌سازی اجرا می‌شود.
+ * با این کار حتی اگر کار پس‌زمینه اجرا نشود، لیست سایت خودش تازه می‌ماند.
+ * خروجی true یعنی همین تماس همگام‌سازی را اجرا کرد.
+ */
+export async function ensureRemoteCarsFresh(maxAgeMs?: number): Promise<boolean> {
+  if (process.env.REMOTE_CARS_AUTO_SYNC?.trim().toLowerCase() === "false") return false;
+  const state = syncState();
+  const now = Date.now();
+  if (maxAgeMs === undefined) {
+    const minutes = Number(process.env.REMOTE_CARS_MAX_AGE_MINUTES);
+    maxAgeMs = (Number.isFinite(minutes) && minutes > 0 ? Math.min(1440, minutes) : 5) * 60_000;
+  }
+  if (running) return false;
+  if (state.lastSuccessAt && now - state.lastSuccessAt < maxAgeMs) return false;
+  if (now - state.lastAttemptAt < MIN_ATTEMPT_GAP_MS) return false;
+  state.lastAttemptAt = now;
+  console.log("[remote-cars] فید کهنه بود؛ همگام‌سازی پس از ارسال پاسخ شروع شد.");
+  const r = await syncRemoteCars();
+  console.log(
+    `[remote-cars] همگام‌سازی تنبل: ${r.created} جدید، ${r.updated} به‌روزرسانی، ${r.removed} ناموجود شد (کل ${r.total}).`
+  );
+  return true;
+}
+
+/**
  * واردسازی خودکار ماشین‌های API راه دور به استور «خودروها».
  * کلید یکتا برای هر آگهی، specifications.externalId است؛ پس اجرای تکراری
  * رکورد جدید نمی‌سازد. رکوردهایی که منبع دیگری (مثل Dubicars) ساخته‌اند
@@ -316,7 +359,10 @@ export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolea
       skippedForeign: 0, removed: 0, hiddenForeign: 0, failed: 0, total: 0, dryRun,
       notModified: fetched.notModified, errors: [],
     };
-    if (fetched.notModified) return empty;
+    if (fetched.notModified) {
+      syncState().lastSuccessAt = Date.now();
+      return empty;
+    }
 
     // حذف تکرار داخل فید: هر externalId فقط یک بار پردازش می‌شود.
     const seen = new Set<string>();
@@ -368,6 +414,8 @@ export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolea
       );
     }
 
+    syncState().lastAttemptAt = Date.now();
+
     // فقط وقتی همه‌ی رکوردها سالم ذخیره شدند ETag را نگه می‌داریم تا خطاها در اجرای بعدی دوباره تلاش شوند.
     if (!dryRun && result.failed === 0) {
       // فید خالی یعنی خطای منبع؛ در این حالت هیچ خودرویی «ناموجود» نمی‌شود.
@@ -378,6 +426,13 @@ export async function syncRemoteCars(options: { dryRun?: boolean; force?: boolea
       }
       lastEtag = fetched.etag;
     }
+
+    // data در پس‌زمینه هم عوض می‌شود؛ بدون این، HTML کش‌شده‌ی سایت تا ۳۰ ثانیه و
+    // در عمل تا بازکردن پنل قدیمی می‌ماند.
+    if (!dryRun && result.failed === 0 && (result.created || result.updated || result.removed || result.hiddenForeign)) {
+      revalidatePublicPages();
+    }
+    if (!dryRun && result.failed === 0) syncState().lastSuccessAt = Date.now();
 
     return result;
   } finally {

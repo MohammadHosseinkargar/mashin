@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { isAdmin, ok, route } from "@/lib/api";
 import { revalidatePublicPages } from "@/lib/revalidate";
+import { ensureRemoteCarsFresh } from "@/lib/remote-cars-import";
 import { vehicleSchema } from "@/lib/validators";
 import type { VehicleQuery } from "@/lib/types";
 
@@ -24,6 +26,10 @@ export const GET = route(async (req) => {
     limit: intOr(sp.get("limit")) ?? 100,
     offset: intOr(sp.get("offset")) ?? 0,
   };
+  // لیست سایت هرگز کهنه نماند: بعد از ارسال پاسخ، در صورت کهنه‌بودن فید تازه می‌شود.
+  after(async () => {
+    try { await ensureRemoteCarsFresh(); } catch { /* خطای منبع در لاگ پس‌زمینه می‌ماند */ }
+  });
   return ok(await db.listVehicles(q));
 });
 

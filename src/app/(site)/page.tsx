@@ -90,14 +90,14 @@ export default async function HomePage() {
             <Reveal><span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-4 py-1.5 text-sm font-semibold text-gold"><Sparkles className="size-4" />واردات خودرو از امارات، از چابهار</span></Reveal>
             <Reveal delay={0.1}>
               <h1 className="text-[2rem] font-black leading-[1.4] sm:text-5xl lg:text-[3.6rem]">
-                خودروی رویایی‌ات را <span className="gradient-text">خرید شفاف، حمل مطمئن</span><br />از امارات وارد کن
+                خودروی رویایی‌ات را با <span className="gradient-text">خرید شفاف، حمل مطمئن</span><br />از امارات وارد کن
               </h1>
             </Reveal>
             <Reveal delay={0.2}><p className="max-w-xl text-base leading-8 text-muted sm:text-lg sm:leading-9">قیمت نهایی را همین حالا با نرخ روز و تمام هزینه‌های واردات ببین؛ از انتخاب تا تحویل، گاراژ همراهت است.</p></Reveal>
             <Reveal delay={0.3}>
               <div className="flex flex-wrap gap-3">
                 <LinkButton href="/catalog" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5">مشاهده‌ی کاتالوگ<ArrowLeft className="size-5" /></LinkButton>
-                <LinkButton href="/transport-request" variant="secondary" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Ship className="size-5" />درخواست حمل از دبی</LinkButton>
+                <LinkButton href="/transport-request" variant="mint" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Ship className="size-5" />درخواست حمل از دبی</LinkButton>
                 <LinkButton href="/#calculator" variant="outline" size="lg" className="max-sm:h-12 max-sm:flex-1 max-sm:px-5"><Calculator className="size-5" />محاسبه‌ی قیمت</LinkButton>
               </div>
             </Reveal>

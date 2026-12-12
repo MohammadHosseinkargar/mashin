@@ -21,14 +21,34 @@ export function InstallPrompt() {
   });
 
   useEffect(() => {
-    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-    }
     const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BeforeInstallPromptEvent); };
     const onInstalled = () => setDeferred(null);
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
-    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
+
+    let reloaded = false;
+    let hadController = false;
+    const onControllerChange = () => {
+      // فقط وقتی از قبل service worker داشته‌ایم؛ تا بارگذاری اول حلقهٔ رفرش نسازد.
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then((reg) => reg.update())
+        .catch(() => {});
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    }
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+      navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange);
+    };
   }, []);
 
   const dismiss = useCallback(() => {

@@ -215,7 +215,9 @@ export default function RemoteCarsPage() {
       setStatus("ok");
       setError(null);
       await fetchHealth(signal);
-      if (autoImportRef.current && addedCount > 0) void runImport();
+      // هر تغییری در فید (نه فقط خودروی تازه) باید وارد شود؛ وگرنه تغییر قیمت یا
+      // ناموجودشدن آگهی تا بازکردن دوباره‌ی صفحه در سایت دیده نمی‌شد.
+      if (autoImportRef.current) void runImport();
     } catch (e) {
       if (signal?.aborted) return;
       const msg = e instanceof Error ? e.message : "خطا در دریافت";

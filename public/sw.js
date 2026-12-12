@@ -1,13 +1,7 @@
-
-
-
-
-const CACHE = "garaj-site-v5";
+/* هنگام هر تغییر UI نسخه را یکی بالا ببرید تا کش HTML قدیمی همهٔ کاربران پاک شود. */
+const CACHE = "garaj-site-v6";
+const HTML_CACHE = "garaj-html-v6";
 const STATIC = [
-  "/",
-  "/catalog",
-  "/about",
-  "/contact",
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
@@ -25,17 +19,30 @@ async function cacheOk(response) {
   return response;
 }
 
+async function cacheHtml(request, response) {
+  const clone = response.clone();
+  if (clone.ok) {
+    const cache = await caches.open(HTML_CACHE);
+    await cache.put(request, clone);
+  }
+  return response;
+}
+
 self.addEventListener("install", (e) => {
   self.skipWaiting();
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(STATIC)),
+    caches.open(CACHE).then((c) =>
+      Promise.all(STATIC.map((url) => c.add(url).catch(() => {}))),
+    ),
   );
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
+      Promise.all(
+        keys.filter((k) => k !== CACHE && k !== HTML_CACHE).map((k) => caches.delete(k)),
+      ),
     ),
   );
   self.clients.claim();
@@ -49,15 +56,15 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/")) return;
 
-    // HTML pages: network-first with offline fallback
+  // HTML: همیشه از شبکه و با دور زدن کش HTTP مرورگر؛ کش فقط برای حالت آفلاین
   if (req.headers.get("accept")?.includes("text/html")) {
     e.respondWith(
-      fetch(req)
-        .then((r) => cacheOk(r))
+      fetch(req, { cache: "reload" })
+        .then((r) => cacheHtml(req, r))
         .catch(async () => {
-          const cached = await caches.match(req);
+          const cached = await caches.match(req, { cacheName: HTML_CACHE });
           if (cached) return cached;
-          return caches.match("/");
+          return (await caches.match(req)) ?? Response.error();
         }),
     );
     return;

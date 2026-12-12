@@ -7,13 +7,14 @@ import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/format";
 
 /* ---------- Button ---------- */
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline" | "mint";
 type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-gradient-to-l from-amber to-gold text-[#1a1204] font-bold shadow-[0_8px_30px_-8px_rgb(246_189_79/.55)] hover:shadow-[0_12px_40px_-8px_rgb(246_189_79/.8)] hover:brightness-110",
   secondary: "bg-surface-3 text-ink hover:bg-[#222d45] border border-line",
   outline: "border border-line-strong text-ink hover:bg-white/5 hover:border-gold/60",
+  mint: "bg-transparent text-gold border border-gold/60 hover:bg-gold/10 hover:border-gold",
   ghost: "text-muted hover:text-ink hover:bg-white/5",
   danger: "bg-rose/15 text-rose border border-rose/30 hover:bg-rose/25",
 };

@@ -8,8 +8,16 @@ export type RemoteCar = Record<string, unknown>;
 
 /** Timeout for a single upstream request (the remote API needs ~20ms per car). */
 const UPSTREAM_TIMEOUT_MS = 30_000;
-/** Page size that reliably completes before the timeout (~6s for 250 cars). */
-export const REMOTE_PAGE_SIZE = 250;
+/**
+ * اندازه‌ی صفحه برای همگام‌سازی. با ۱۰۰۰ خودرو هر صفحه ~۵ ثانیه است و کل
+ * فید ۲۰ هزارتایی در ~۲۰ درخواست (حدود ۱٫۵ دقیقه) خوانده می‌شود؛ با ۲۵۰
+ * خودرو همین کار بیش از ۱۰ دقیقه طول می‌کشید و همگام‌سازی هرگز تازه نمی‌شد.
+ */
+export const REMOTE_PAGE_SIZE = 1000;
+/** مهلت هر درخواست صفحه؛ صفحه‌ی ۱۰۰۰تایی ممکن است ۱۵ مگابایت باشد. */
+const PAGE_TIMEOUT_MS = 90_000;
+/** تعداد صفحه‌هایی که هم‌زمان از فید خوانده می‌شوند. */
+const PAGE_CONCURRENCY = 4;
 
 export function remoteCarsBase(): string {
   return (process.env.REMOTE_CARS_API_URL || "http://185.215.247.26:3000").replace(/\/+$/, "");
@@ -88,10 +96,12 @@ export async function fetchAllRemoteCars(
   const base = remoteCarsBase();
   const token = remoteCarsToken();
   const PAGE = REMOTE_PAGE_SIZE;
-  const all: RemoteCar[] = [];
-  let offset = 0;
+  const timeout = () => options.signal ?? AbortSignal.timeout(PAGE_TIMEOUT_MS);
+
+  type Page = { items: RemoteCar[]; returned: number; total: number; notModified: boolean };
   let etag: string | null = null;
-  while (true) {
+
+  const fetchPage = async (offset: number): Promise<Page> => {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (offset === 0 && options.etag) headers["If-None-Match"] = options.etag;
@@ -100,28 +110,69 @@ export async function fetchAllRemoteCars(
     url.searchParams.set("offset", String(offset));
     let res: Response;
     try {
-      res = await fetch(url.toString(), { headers, cache: "no-store", signal: options.signal ?? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+      res = await fetch(url.toString(), { headers, cache: "no-store", signal: timeout() });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(/abort|timeout/i.test(msg) ? "پاسخی از سرور ماشین‌ها دریافت نشد (timeout)." : `ارتباط با سرور ماشین‌ها برقرار نشد: ${msg}`);
     }
-    if (res.status === 304) {
-      return { cars: [], etag: options.etag ?? null, notModified: true };
-    }
+    if (res.status === 304) return { items: [], returned: 0, total: 0, notModified: true };
     if (!res.ok) {
       let detail = "";
       try { const j = await res.json(); detail = j?.error || ""; } catch {}
       throw new Error(detail || `خطا در دریافت از API ماشین‌ها (HTTP ${res.status})`);
     }
     if (offset === 0) etag = res.headers.get("etag");
-    const json = (await res.json()) as { cars?: RemoteCar[]; returned?: number };
+    const json = (await res.json()) as { cars?: RemoteCar[]; returned?: number; count?: number };
     const items = (json?.cars ?? []) as RemoteCar[];
-    all.push(...items);
     const returned = Number(json?.returned);
-    const returnedCount = Number.isFinite(returned) ? returned : items.length;
-    if (returnedCount < PAGE || items.length === 0) break;
-    offset += PAGE;
-    if (offset > 10_000_000) break;
+    const total = Number(json?.count);
+    return {
+      items,
+      returned: Number.isFinite(returned) ? returned : items.length,
+      total: Number.isFinite(total) ? total : 0,
+      notModified: false,
+    };
+  };
+
+  // صفحه‌ی اول قیمت/ETag را می‌دهد و تعداد کل را معلوم می‌کند.
+  const first = await fetchPage(0);
+  if (first.notModified) return { cars: [], etag: options.etag ?? null, notModified: true };
+  const all: RemoteCar[] = [...first.items];
+  if (first.returned < PAGE || first.items.length === 0) {
+    return { cars: all, etag, notModified: false };
   }
+
+  // ادامه‌ی صفحه‌ها با تعداد محدود درخواست هم‌زمان؛ ترتیب نوشتن مهم نیست چون
+  // کلید یکتا externalId است و تکرار داخل فید حذف می‌شود.
+  const total = first.total > 0 ? first.total : 0;
+  const offsets: number[] = [];
+  if (total > 0) {
+    for (let o = PAGE; o < total; o += PAGE) offsets.push(o);
+  }
+
+  if (offsets.length === 0) {
+    // بدون count، همان مسیر سری قبلی: صفحه‌به‌صفحه تا صفحه‌ی ناقص.
+    let offset = PAGE;
+    while (offset < 10_000_000) {
+      const page = await fetchPage(offset);
+      if (page.items.length === 0) break;
+      all.push(...page.items);
+      if (page.returned < PAGE) break;
+      offset += PAGE;
+    }
+    return { cars: all, etag, notModified: false };
+  }
+
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(PAGE_CONCURRENCY, offsets.length) }, async () => {
+      while (cursor < offsets.length) {
+        const index = cursor++;
+        const page = await fetchPage(offsets[index]);
+        if (page.items.length === 0) return;
+        all.push(...page.items);
+      }
+    })
+  );
   return { cars: all, etag, notModified: false };
 }

@@ -94,7 +94,7 @@ function startSyncLoop() {
 
 /**
  * واردسازی خودکار ماشین‌های API راه دور (بدون نیاز به بازکردن صفحه‌ی پنل).
- * پیش‌فرض هر ۶۰ دقیقه؛ خاموش‌کردن: REMOTE_CARS_AUTO_SYNC=false
+ * پیش‌فرض هر ۵ دقیقه؛ خاموش‌کردن: REMOTE_CARS_AUTO_SYNC=false
  * رکورد تکراری ساخته نمی‌شود (کلید: specifications.externalId) و اگر فید تغییر نکرده باشد با ETag رد می‌شود.
  */
 function startRemoteCarsLoop() {
@@ -102,7 +102,7 @@ function startRemoteCarsLoop() {
     console.log("[jobs:remote-cars] همگام‌سازی خودکار ماشین‌های API خاموش است (REMOTE_CARS_AUTO_SYNC=false).");
     return;
   }
-  const everyMs = num("REMOTE_CARS_SYNC_EVERY_MINUTES", 60, 5, 1440) * 60_000;
+  const everyMs = num("REMOTE_CARS_SYNC_EVERY_MINUTES", 5, 1, 1440) * 60_000;
   loop("remote-cars", 45_000, async () => {
     try {
       const r = await syncRemoteCars();
