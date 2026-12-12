@@ -13,10 +13,10 @@ export function VehicleCard({ vehicle: v, rate, fees }: { vehicle: Vehicle; rate
   const tone = v.status === "available" ? "mint" : v.status === "order" ? "gold" : "rose";
   return (
     <Tilt className="h-full">
-      <Link href={`/catalog/${v.id}`} className="group card-surface border-glow relative flex h-full flex-col overflow-hidden rounded-3xl transition-shadow duration-500 hover:shadow-[0_30px_60px_-20px_rgb(0_0_0/.8),0_0_0_1px_rgb(246_189_79/.25)]">
-        <div className="relative aspect-[16/10] overflow-hidden">
+      <Link href={`/catalog/${v.id}`} className="group card-surface border-glow relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-3xl transition-shadow duration-500 hover:shadow-[0_30px_60px_-20px_rgb(0_0_0/.8),0_0_0_1px_rgb(246_189_79/.25)]">
+        <div className="relative aspect-[16/10] w-full overflow-hidden">
           {v.images[0] ? (
-            <img src={imageSrc(v.images[0])} alt={`${v.brand} ${v.model}`} loading="lazy" className="size-full object-cover transition-transform duration-700 group-hover:scale-110" />
+            <img src={imageSrc(v.images[0])} alt={`${v.brand} ${v.model}`} loading="lazy" className="absolute inset-0 size-full object-cover transition-transform duration-700 group-hover:scale-110" />
           ) : (
             <CarArt brand={v.brand} className="size-full" />
           )}
@@ -35,7 +35,7 @@ export function VehicleCard({ vehicle: v, rate, fees }: { vehicle: Vehicle; rate
             <li className="flex items-center gap-1.5"><Settings2 className="size-3.5 text-faint" />{TRANS_LABEL[v.transmission]}</li>
           </ul>
           <div className="mt-auto flex items-end justify-between gap-3 border-t border-line pt-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-[11px] text-faint">برآورد قیمت نهایی در ایران</p>
               <p className="mt-0.5 text-base font-black gradient-text">{rate > 0 ? compactToman(price.totalToman) : "استعلام قیمت"}</p>
               <p className="text-[11px] text-faint">{formatAed(v.aedPrice)} در امارات</p>

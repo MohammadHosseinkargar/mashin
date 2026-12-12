@@ -184,8 +184,8 @@ export default async function VehiclePage({ params }: Ctx) {
       {others.length > 0 && (
         <section className="mt-16 sm:mt-24">
           <Reveal><h2 className="mb-8 text-2xl font-black">خودروهای مشابه از {v.brand}</h2></Reveal>
-          <Stagger className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {others.map((o) => (<StaggerItem key={o.id}><VehicleCard vehicle={o} rate={rate.rate} fees={fees} /></StaggerItem>))}
+          <Stagger className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {others.map((o) => (<StaggerItem key={o.id} className="min-w-0"><VehicleCard vehicle={o} rate={rate.rate} fees={fees} /></StaggerItem>))}
           </Stagger>
         </section>
       )}

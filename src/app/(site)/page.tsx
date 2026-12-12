@@ -53,7 +53,7 @@ const HOME_FAQ = [
   },
   {
     q: "خدمات وارداتی گاراژ شامل چه مواردی است؟",
-    a: "از استعلام قیمت ماشین دبی و بازرسی خودرو تا خرید، حمل بیمه‌شده، ترخیص و تحویل در ایران؛ کل مسیر واردات توسط گاراژ مدیریت می‌شود.",
+    a: "از استعلام قیمت ماشین دبی و بازرسی خودرو تا خرید، حمل بیمه‌شده و تحویل در ایران؛ کل مسیر واردات توسط گاراژ مدیریت می‌شود.",
   },
   {
     q: "برای استعلام ماشین باید هزینه‌ای پرداخت کنم؟",
@@ -65,7 +65,7 @@ const HOME_FAQ = [
   },
   {
     q: "واردات خودرو از دبی چقدر طول می‌کشد؟",
-    a: "بسته به خودرو، شیوه‌ی حمل و شرایط ترخیص معمولاً چند هفته زمان می‌برد؛ زمان‌بندی دقیق هنگام ثبت سفارش به‌صورت مکتوب اعلام می‌شود.",
+    a: "از زمان تحویل خودرو در دبی تا تحویل در مناطق آزاد ایران حدود دو هفته زمان می‌برد و این زمان برای همه‌ی خودروها یکسان است.",
   },
 ];
 
@@ -143,8 +143,8 @@ export default async function HomePage() {
         {latest.items.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-line-strong py-16 text-center text-muted">هنوز خودرویی منتشر نشده است.</p>
         ) : (
-          <Stagger className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {latest.items.map((v) => (<StaggerItem key={v.id}><VehicleCard vehicle={v} rate={rate.rate} fees={fees} /></StaggerItem>))}
+          <Stagger className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {latest.items.map((v) => (<StaggerItem key={v.id} className="min-w-0"><VehicleCard vehicle={v} rate={rate.rate} fees={fees} /></StaggerItem>))}
           </Stagger>
         )}
       </section>
